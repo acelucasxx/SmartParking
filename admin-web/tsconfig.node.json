@@ -25,6 +25,7 @@
     "src/utils/**/*.ts",
     "src/commands/**/*.ts",
     "src/alarms/**/*.ts",
-    "src/users/**/*.ts"
+    "src/users/**/*.ts",
+    "src/system/**/*.ts"
   ]
 }
