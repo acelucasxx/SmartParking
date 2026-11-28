@@ -10,6 +10,7 @@ const PAGES: Record<string, () => Promise<unknown>> = {
   commands: () => import('@/views/CommandAuditView.vue'),
   alarms: () => import('@/views/AlarmCenterView.vue'),
   users: () => import('@/views/UserListView.vue'),
+  settings: () => import('@/views/SettingsView.vue'),
 }
 
 const router = createRouter({
