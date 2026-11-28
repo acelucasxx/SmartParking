@@ -38,10 +38,14 @@ dependencies {
 }
 
 val deployDir = rootDir.resolve("../deploy/local").normalize()
+// 安全测试（QA-04）按接口契约逐个接口检查越权
+val apiDir = rootDir.resolve("../docs/api").normalize()
 
 tasks.test {
     inputs.dir(deployDir.resolve("emqx")).withPropertyName("emqxConfig")
     systemProperty("smartparking.deployDir", deployDir.absolutePath)
+    inputs.dir(apiDir).withPropertyName("apiContract")
+    systemProperty("smartparking.apiDir", apiDir.absolutePath)
 }
 
 tasks.bootJar {

@@ -293,6 +293,21 @@ class RemoteControlApiIntegrationTest {
         awaitTerminal(ownerToken, first);
     }
 
+    @Test
+    void reusedIdempotencyKeyOfAnotherUserDoesNotRevealTheirCommand() throws Exception {
+        // QA-04：别人重放已用过的幂等键，不能借此拿到他人的指令（docs/biz/remote-control.md）
+        String k = key();
+        long first = data(send(ownerToken, "OPEN", k).andExpect(status().isOk()), json)
+                .get("id")
+                .asLong();
+        send(memberToken, "OPEN", k)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.code()))
+                .andExpect(jsonPath("$.data").doesNotExist());
+        assertThat(commandCount()).isEqualTo(1);
+        awaitTerminal(ownerToken, first);
+    }
+
     // ------------------------------------------------------------ 设备侧拒绝
 
     @Test
