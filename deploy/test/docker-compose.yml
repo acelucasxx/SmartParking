@@ -5,7 +5,8 @@ name: smartparking
 
 services:
   mysql:
-    image: mysql:8.4
+    # 与恢复工具镜像 mysql-tools 同一版本
+    image: mysql:8.4.13
     container_name: sp-mysql
     restart: unless-stopped
     environment:
@@ -20,6 +21,9 @@ services:
       - --default-time-zone=+08:00
       - --max-connections=500
       - --innodb-buffer-pool-size=1G
+      # binlog（MySQL 8.4 默认开启、ROW 格式、每次提交落盘）在卷内保留 8 天；
+      # scripts/backup.sh 每小时另外归档到 backup/binlog，配合每日全量备份可恢复 7 天内任意时点（INF-07）
+      - --binlog-expire-logs-seconds=691200
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
@@ -30,6 +34,19 @@ services:
       timeout: 3s
       retries: 30
       start_period: 30s
+
+  # 恢复工具（INF-07）：只在 scripts/restore.sh 中用 docker compose run 临时运行，不常驻
+  mysql-tools:
+    image: smartparking/mysql-tools:8.4.13
+    profiles: ["tools"]
+    entrypoint: []
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD:?}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./backup:/backup:ro
+    depends_on:
+      - mysql
 
   redis:
     image: redis:7.4-alpine

@@ -22,7 +22,7 @@ rm -f "$stage/emqx/emqx.conf"
 cp "$repo/server/app/build/libs/smartparking-server.jar" "$stage/app/smartparking-server.jar.new"
 cp -R "$repo/admin-web/dist/." "$stage/admin-web.new/"
 rev="$(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet HEAD -- server admin-web deploy || echo -dirty)"
-echo "$rev" > "$stage/REVISION"
+echo "$rev" > "$stage/REVISION.new"
 
 echo "== 上传到 $host:$remote（$rev）"
 ssh "$host" "mkdir -p $remote"
@@ -42,23 +42,36 @@ echo "== 检查镜像"
 ssh "$host" bash -s <<REMOTE
 set -euo pipefail
 cd $remote
-mkdir -p app admin-web acme
+mkdir -p app admin-web acme backup .deployed
 chown 1000:1000 app
+# 保留上一版 jar 与静态文件，scripts/rollback.sh 一步回滚
+if [[ -f app/smartparking-server.jar ]]; then
+  cp -p app/smartparking-server.jar app/smartparking-server.jar.prev
+  rm -rf admin-web.prev && cp -a admin-web admin-web.prev
+  [[ -f REVISION ]] && mv REVISION REVISION.prev
+fi
+mv REVISION.new REVISION
 mv app/smartparking-server.jar.new app/smartparking-server.jar
 find admin-web -mindepth 1 -delete
 mv admin-web.new/* admin-web/ && rmdir admin-web.new
 scripts/render.sh
 scripts/cert.sh placeholder
+scripts/install-timers.sh
 docker compose up -d --remove-orphans
+# 配置文件挂载进容器，内容变化不会触发重建：有变化时才重启对应服务（重启 EMQX 会让设备重连一次）
+changed() {
+  local sum mark=".deployed/\$(basename "\$1").sha256"
+  sum="\$(sha256sum "\$1" | cut -c1-64)"
+  [[ -f "\$mark" && "\$(cat "\$mark")" == "\$sum" ]] && return 1
+  echo "\$sum" > "\$mark"
+}
+if changed nginx/default.conf.template; then docker compose restart nginx; fi
+emqx_changed=false
+if changed emqx/emqx.conf; then emqx_changed=true; fi
+if changed emqx/acl.conf; then emqx_changed=true; fi
+if \$emqx_changed; then docker compose restart emqx; fi
 docker compose up -d --force-recreate --no-deps server
-echo "== 等待业务服务就绪"
-for i in \$(seq 1 60); do
-  status=\$(docker inspect -f '{{.State.Health.Status}}' sp-server)
-  [[ "\$status" == healthy ]] && break
-  sleep 3
-done
-docker compose ps --format 'table {{.Service}}\t{{.Status}}'
-[[ "\$status" == healthy ]] || { docker compose logs --tail 80 server; exit 1; }
+scripts/wait-healthy.sh
 [[ -d letsencrypt/live ]] || scripts/cert.sh issue
 echo "已部署 $rev"
 REMOTE

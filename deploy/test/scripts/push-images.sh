@@ -3,8 +3,10 @@
 # 只在首次部署或升级镜像版本时需要。用法：scripts/push-images.sh [SSH 主机，默认 sp-test]
 set -euo pipefail
 host="${1:-sp-test}"
+here="$(cd "$(dirname "$0")/.." && pwd)"
 images=(
-  mysql:8.4
+  mysql:8.4.13
+  smartparking/mysql-tools:8.4.13
   redis:7.4-alpine
   emqx/emqx:5.8.6
   eclipse-temurin:17-jre
@@ -23,7 +25,13 @@ done
 [[ ${#missing[@]} -gt 0 ]] || exit 0
 
 for image in "${missing[@]}"; do
-  docker pull -q --platform linux/amd64 "$image"
+  if [[ "$image" == smartparking/* ]]; then
+    # 自建镜像：在本机构建
+    dir="${image#smartparking/}"
+    docker build -q --platform linux/amd64 -t "$image" "$here/${dir%%:*}" >/dev/null
+  else
+    docker pull -q --platform linux/amd64 "$image"
+  fi
 done
 echo "上传 ${missing[*]}"
 docker save --platform linux/amd64 "${missing[@]}" | gzip -1 | ssh "$host" 'gunzip | docker load'

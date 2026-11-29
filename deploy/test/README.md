@@ -1,6 +1,6 @@
 # 测试 / 预发环境（INF-06）
 
-一台服务器运行全部服务，用 Docker Compose 管理。
+一台服务器运行全部服务，用 Docker Compose 管理。生产环境用同一套文件，部署方案、发布、备份恢复、回滚见 [上线手册](../../docs/ops/runbook.md)（INF-07）。
 
 | 项 | 值 |
 | --- | --- |
@@ -37,11 +37,12 @@
 
 | 服务 | 镜像 | 对外端口 | 说明 |
 | --- | --- | --- | --- |
-| nginx | `nginx:1.27-alpine` | 80、443 | 后台管理端静态文件；只转发 `/api/`，`/internal/`、`/actuator/` 不对外；80 只用于证书签发与跳转 HTTPS |
+| nginx | `nginx:1.27-alpine` | 80、443 | 后台管理端静态文件；只转发 `/api/`，`/internal/`、`/actuator/` 不对外；按 IP 限流（上线手册第 8 节）；80 只用于证书签发与跳转 HTTPS |
 | server | `eclipse-temurin:17-jre` | 无 | 直接运行上传的 `app/smartparking-server.jar`，profile `deploy`（[application-deploy.yml](../../server/app/src/main/resources/application-deploy.yml)），以 uid 1000 运行 |
 | emqx | `emqx/emqx:5.8.6` | 8883 | 设备只能从 8883（TLS）接入；1883 只给容器内网的业务服务用；WebSocket 关闭。认证、主题权限、连接事件与本地环境一致 |
-| mysql | `mysql:8.4` | 无（本机 3306） | 数据在卷 `smartparking_mysql-data` |
+| mysql | `mysql:8.4.13` | 无（本机 3306） | 数据在卷 `smartparking_mysql-data`；binlog 保留 8 天 |
 | redis | `redis:7.4-alpine` | 无 | AOF 持久化 |
+| mysql-tools | `smartparking/mysql-tools:8.4.13` | — | 只在恢复时临时运行：官方镜像没有 `mysqlbinlog`，由 [mysql-tools/Dockerfile](mysql-tools/Dockerfile) 在本机构建 |
 
 安全组只需放行 22、80、443、8883。
 
@@ -57,16 +58,17 @@ scripts/deploy.sh
 
 1. 在本机构建服务端 jar 与后台管理端；
 2. 上传部署文件、jar、静态文件到 `/opt/smartparking`（服务器上的 `.env`、`emqx/emqx.conf`、`certs/`、`letsencrypt/` 不会被覆盖）；
-3. 服务器没有 Docker 时执行 `scripts/setup-host.sh`（关闭 SSH 密码登录、安装 Docker、设置时区与日志轮转、注册证书续期定时器）；
+3. 服务器没有 Docker 时执行 `scripts/setup-host.sh`（关闭 SSH 密码登录、安装 Docker、设置时区与日志轮转）；
 4. 没有 `.env` 时执行 `scripts/init-env.sh` 生成随机密码与密钥；
-5. 服务器缺少镜像时执行 `scripts/push-images.sh`：服务器访问不了 Docker Hub，由本机拉取 `linux/amd64` 镜像经 SSH 导入；
-6. 生成 `emqx/emqx.conf`，启动全部服务，重建 server 并等待健康检查通过；
-7. 还没有正式证书时签发 Let's Encrypt 证书。
+5. 服务器缺少镜像时执行 `scripts/push-images.sh`：服务器访问不了 Docker Hub，由本机拉取 `linux/amd64` 镜像（自建的 `mysql-tools` 在本机构建）经 SSH 导入；
+6. 注册定时任务（`scripts/install-timers.sh`）：证书续期、每日全量备份、每小时 binlog 归档；
+7. 保留上一版 jar 与静态文件（供 `scripts/rollback.sh` 回滚），生成 `emqx/emqx.conf`，启动全部服务；Nginx、EMQX 配置有变化时才重启它们；重建 server 并等待健康检查通过；
+8. 还没有正式证书时签发 Let's Encrypt 证书。
 
-只改了 EMQX 或 Nginx 配置时，部署后还要重启对应服务：
+回滚到上一次部署：
 
 ```bash
-ssh sp-test 'cd /opt/smartparking && docker compose restart emqx nginx'
+ssh sp-test 'cd /opt/smartparking && scripts/rollback.sh'
 ```
 
 当前部署的版本：
@@ -146,8 +148,19 @@ ssh -N -L 13306:127.0.0.1:3306 sp-test
 DEVICE_SECRET_KEY="$(ssh sp-test grep ^DEVICE_SECRET_KEY= /opt/smartparking/.env | cut -d= -f2-)" ./gradlew -q :dtu-sim:run --args="--broker ssl://spadm.hsait.net:8883 --count 1"
 ```
 
+## 备份与恢复
+
+每天 03:00 全量备份、每小时归档 binlog，保留 8 天，可恢复 7 天内任意时点；默认恢复到新库，不动业务库。用法、演练与注意事项见 [上线手册](../../docs/ops/runbook.md) 第 5、6 节。
+
+```bash
+ssh sp-test systemctl list-timers 'smartparking-*'
+```
+
+```bash
+ssh sp-test "cd /opt/smartparking && scripts/restore.sh --until '2026-12-01 14:29:59' --target smartparking_check"
+```
+
 ## 尚未包含
 
-- 数据库备份与恢复、上线手册：INF-07。
 - 监控与告警：INF-08。
-- 全局限流（见 [docs/qa/security.md](../../docs/qa/security.md)）：INF-07。
+- 异地备份（OSS）与云盘自动快照：上线手册第 5 节，需在阿里云控制台配置。
