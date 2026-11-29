@@ -1,0 +1,124 @@
+## 测试 / 预发环境 EMQX 配置模板（INF-06）。scripts/render.sh 用 .env 中的 EMQX_HOOK_TOKEN 替换 @EMQX_HOOK_TOKEN@，
+## 生成 emqx.conf（不进仓库）。认证、主题权限、连接事件规则与 deploy/local/emqx/emqx.conf 一致，区别：
+##   - 回调地址是容器内网的 server:8080；
+##   - 设备只能从 8883（TLS，证书与 Nginx 共用）接入；1883 只给容器内网的业务服务用，不映射到宿主机；
+##   - 关闭 WebSocket 监听。
+
+node {
+  name = "emqx@127.0.0.1"
+  data_dir = "data"
+}
+
+cluster {
+  name = emqxcl
+  discovery_strategy = manual
+}
+
+dashboard {
+  listeners.http.bind = 18083
+}
+
+listeners.tcp.default {
+  bind = "0.0.0.0:1883"
+}
+
+listeners.ssl.default {
+  bind = "0.0.0.0:8883"
+  ssl_options {
+    certfile = "etc/certs/site/fullchain.pem"
+    keyfile = "etc/certs/site/privkey.pem"
+    versions = ["tlsv1.3", "tlsv1.2"]
+    verify = verify_none
+  }
+}
+
+listeners.ws.default.enable = false
+listeners.wss.default.enable = false
+
+mqtt {
+  max_packet_size = 1MB
+}
+
+## 一机一密（PRD 8.1）：每次连接回调业务服务校验，规则见 server/iot 的 EmqxAuthController。
+authentication = [
+  {
+    mechanism = password_based
+    backend = http
+    enable = true
+    method = post
+    url = "http://server:8080/internal/emqx/authn"
+    headers {
+      "content-type" = "application/json"
+      "x-emqx-token" = "@EMQX_HOOK_TOKEN@"
+    }
+    body {
+      clientid = "${clientid}"
+      username = "${username}"
+      password = "${password}"
+    }
+    request_timeout = 5s
+  }
+]
+
+## 主题权限：设备只能发布自己的上行、订阅自己的下行；云端账号为超级用户，不受限制。
+authorization {
+  no_match = deny
+  deny_action = ignore
+  cache {
+    enable = true
+  }
+  sources = [
+    {
+      type = file
+      enable = true
+      path = "etc/acl.conf"
+    }
+  ]
+}
+
+## 设备连接 / 断开事件（IOT-05），见 deploy/local/emqx/emqx.conf 的说明。
+connectors {
+  http {
+    smartparking {
+      enable = true
+      url = "http://server:8080"
+      connect_timeout = 5s
+      pool_size = 8
+      resource_opts {
+        health_check_interval = 5s
+      }
+    }
+  }
+}
+
+actions {
+  http {
+    device_conn_events {
+      enable = true
+      connector = smartparking
+      parameters {
+        method = post
+        path = "/internal/emqx/events"
+        headers {
+          "content-type" = "application/json"
+          "x-emqx-token" = "@EMQX_HOOK_TOKEN@"
+        }
+        max_retries = 3
+      }
+      resource_opts {
+        request_ttl = 45s
+        health_check_interval = 5s
+      }
+    }
+  }
+}
+
+rule_engine {
+  rules {
+    device_conn_events {
+      enable = true
+      sql = """SELECT event, clientid, timestamp, reason FROM "$events/client_connected", "$events/client_disconnected" WHERE regex_match(clientid, '^dtu-[0-9]{15}$')"""
+      actions = ["http:device_conn_events"]
+    }
+  }
+}

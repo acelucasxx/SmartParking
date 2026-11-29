@@ -1,0 +1,71 @@
+# 由 nginx 镜像启动时渲染：只替换 ${DOMAIN}，其余 $ 变量原样保留给 nginx。
+# 后台管理端（静态文件）与接口同域：/api/ 转发到业务服务，其他路径都不转发，/internal/、/actuator/ 不对外。
+
+server {
+    listen 80;
+    server_name ${DOMAIN};
+
+    # Let's Encrypt 签发与续期（HTTP-01）
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+
+    server_tokens off;
+    # 设备批量导入不超过 5 MB（BIZ-03）
+    client_max_body_size 6m;
+
+    # 用变量 + Docker 内置 DNS，业务服务容器重建、IP 变化后无需重启 nginx
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $upstream http://server:8080;
+
+    location /api/ {
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+
+    # 后台管理端是单页应用：带哈希的静态资源长期缓存，index.html 每次校验
+    root /usr/share/nginx/html;
+
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy same-origin always;
+        try_files $uri $uri/ /index.html;
+    }
+}
