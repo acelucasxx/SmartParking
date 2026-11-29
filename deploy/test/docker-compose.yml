@@ -1,0 +1,140 @@
+# 测试 / 预发环境（INF-06）：一台服务器上运行全部服务，部署与运维见同目录 README.md。
+# 对外只开放 80 / 443（Nginx）与 8883（EMQX TLS）；MySQL 与 EMQX 控制台只绑定本机回环地址，经 SSH 隧道访问。
+# 密码与密钥全部在服务器上的 .env 中，由 scripts/init-env.sh 首次生成，不进仓库。
+name: smartparking
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: sp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+      MYSQL_DATABASE: smartparking
+      MYSQL_USER: smartparking
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+      - --max-connections=500
+      - --innodb-buffer-pool-size=1G
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: sp-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  emqx:
+    image: emqx/emqx:5.8.6
+    container_name: sp-emqx
+    restart: unless-stopped
+    environment:
+      EMQX_NODE__NAME: emqx@127.0.0.1
+      EMQX_NODE__COOKIE: ${EMQX_COOKIE:?}
+      EMQX_DASHBOARD__DEFAULT_USERNAME: admin
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?}
+    ports:
+      - "8883:8883"
+      - "127.0.0.1:18083:18083"
+    volumes:
+      - emqx-data:/opt/emqx/data
+      - emqx-log:/opt/emqx/log
+      # emqx.conf 由 scripts/render.sh 从 emqx/emqx.conf.template 生成（填入回调密钥）
+      - ./emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
+      - ./emqx/acl.conf:/opt/emqx/etc/acl.conf:ro
+      - ./certs:/opt/emqx/etc/certs/site:ro
+    healthcheck:
+      test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  server:
+    # 不单独构建镜像：直接用 JRE 镜像运行 scripts/deploy.sh 上传的 jar
+    image: eclipse-temurin:17-jre
+    container_name: sp-server
+    restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /app
+    command: ["java", "-XX:MaxRAMPercentage=50", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/smartparking-server.jar"]
+    environment:
+      SPRING_PROFILES_ACTIVE: deploy
+      TZ: Asia/Shanghai
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: smartparking
+      MYSQL_USER: smartparking
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      EMQX_HOST: emqx
+      MQTT_SERVER_PASSWORD: ${MQTT_SERVER_PASSWORD:?}
+      EMQX_HOOK_TOKEN: ${EMQX_HOOK_TOKEN:?}
+      DEVICE_SECRET_KEY: ${DEVICE_SECRET_KEY:?}
+      USER_DATA_KEY: ${USER_DATA_KEY:?}
+      DEVICE_ACTIVATE_KEY: ${DEVICE_ACTIVATE_KEY:?}
+      DEVICE_QR_URL_TEMPLATE: ${DEVICE_QR_URL_TEMPLATE:?}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      WECHAT_MODE: ${WECHAT_MODE:?}
+      WECHAT_APP_ID: ${WECHAT_APP_ID:-}
+      WECHAT_APP_SECRET: ${WECHAT_APP_SECRET:-}
+    volumes:
+      # 挂载目录而不是文件：上传新 jar 时先写临时文件再改名，重启后容器看到的是新文件
+      - ./app:/app:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: sp-nginx
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # 模板由镜像启动时用环境变量渲染到 /etc/nginx/conf.d/
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./admin-web:/usr/share/nginx/html:ro
+      - ./certs:/etc/nginx/certs:ro
+      - ./acme:/var/www/acme:ro
+    depends_on:
+      - server
+
+volumes:
+  mysql-data:
+  redis-data:
+  emqx-data:
+  emqx-log:
