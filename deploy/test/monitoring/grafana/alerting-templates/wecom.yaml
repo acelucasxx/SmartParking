@@ -1,0 +1,27 @@
+# 企业微信群机器人通知（INF-08）。scripts/render.sh 只在 .env 设置了 WECOM_WEBHOOK_URL 时，把 @WECOM_WEBHOOK_URL@
+# 换成实际地址写到服务器的 provisioning/alerting/wecom.yaml（只有 Grafana 能读）；仓库里只有这个模板。
+# Grafana 不对告警 provisioning 文件做环境变量替换，所以不能用 $VAR。
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: 企业微信群
+    receivers:
+      - uid: wecom
+        type: wecom
+        settings:
+          url: '@WECOM_WEBHOOK_URL@'
+          msgtype: markdown
+          title: '{{ if eq .Status "firing" }}【告警】{{ else }}【已恢复】{{ end }}智能车位 {{ .CommonLabels.alertname }}'
+          message: |-
+            {{ range .Alerts }}{{ if eq .Status "firing" }}**{{ .Annotations.summary }}**{{ else }}已恢复：{{ .Annotations.summary }}{{ end }}
+            > 级别：{{ .Labels.severity }}　开始：{{ .StartsAt.Local.Format "01-02 15:04" }}
+            > {{ .Annotations.description }}
+            {{ end }}
+
+policies:
+  - orgId: 1
+    receiver: 企业微信群
+    group_by: ["alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

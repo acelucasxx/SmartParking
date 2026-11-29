@@ -4,6 +4,7 @@
 #   scripts/cert.sh placeholder  还没有证书时生成临时自签证书，让 Nginx 能先启动
 #   scripts/cert.sh issue        首次签发
 #   scripts/cert.sh renew        续期（每天由 systemd 定时器执行，到期前 30 天内才会真正续期）
+#   scripts/cert.sh metrics      把当前证书的到期时间写给监控（INF-08），renew / issue 之后也会执行
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,6 +24,18 @@ install_certs() {
   docker compose exec -T nginx nginx -s reload
   docker compose restart emqx
   echo "已更新证书并重载 Nginx、重启 EMQX"
+}
+
+# 证书到期时间写给 node-exporter 的 textfile 采集，剩余不到 14 天即告警
+metrics() {
+  [[ -f certs/fullchain.pem ]] || return 0
+  local end dir=monitoring/textfile
+  end="$(date -d "$(openssl x509 -enddate -noout -in certs/fullchain.pem | cut -d= -f2)" +%s)"
+  mkdir -p "$dir"
+  printf '# HELP smartparking_cert_expiry_timestamp_seconds 当前证书的到期时间\n# TYPE smartparking_cert_expiry_timestamp_seconds gauge\nsmartparking_cert_expiry_timestamp_seconds %s\n' \
+    "$end" > "$dir/cert.prom.tmp"
+  chmod 644 "$dir/cert.prom.tmp"
+  mv "$dir/cert.prom.tmp" "$dir/cert.prom"
 }
 
 certbot() {
@@ -47,13 +60,18 @@ case "${1:-}" in
     if [[ -n "$email" ]]; then args+=(--email "$email"); else args+=(--register-unsafely-without-email); fi
     certbot "${args[@]}"
     install_certs
+    metrics
     ;;
   renew)
     certbot renew --quiet
     install_certs
+    metrics
+    ;;
+  metrics)
+    metrics
     ;;
   *)
-    echo "用法：cert.sh placeholder|issue|renew" >&2
+    echo "用法：cert.sh placeholder|issue|renew|metrics" >&2
     exit 1
     ;;
 esac

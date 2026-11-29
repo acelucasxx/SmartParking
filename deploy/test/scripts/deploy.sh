@@ -17,7 +17,8 @@ echo "== 构建后台管理端"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/app" "$stage/admin-web.new"
-cp -R "$here/docker-compose.yml" "$here/.env.example" "$here/README.md" "$here/emqx" "$here/nginx" "$here/scripts" "$stage/"
+cp -R "$here/docker-compose.yml" "$here/.env.example" "$here/README.md" "$here/emqx" "$here/nginx" "$here/monitoring" "$here/scripts" "$stage/"
+rm -f "$stage/monitoring/grafana/provisioning/alerting/wecom.yaml"
 rm -f "$stage/emqx/emqx.conf"
 cp "$repo/server/app/build/libs/smartparking-server.jar" "$stage/app/smartparking-server.jar.new"
 cp -R "$repo/admin-web/dist/." "$stage/admin-web.new/"
@@ -70,6 +71,19 @@ emqx_changed=false
 if changed emqx/emqx.conf; then emqx_changed=true; fi
 if changed emqx/acl.conf; then emqx_changed=true; fi
 if \$emqx_changed; then docker compose restart emqx; fi
+# 监控（INF-08）：配置目录有变化时重启对应服务
+changed_dir() {
+  local sum mark=".deployed/\$(echo "\$1" | tr / _).sha256"
+  sum="\$(find "\$1" -type f | sort | xargs sha256sum | sha256sum | cut -c1-64)"
+  [[ -f "\$mark" && "\$(cat "\$mark")" == "\$sum" ]] && return 1
+  echo "\$sum" > "\$mark"
+}
+for svc in prometheus loki alloy grafana; do
+  if changed_dir "monitoring/\$svc"; then docker compose restart "\$svc"; fi
+done
+scripts/cert.sh metrics
+# 首次接入监控时还没有备份状态，补一次全量备份，免得“备份过期”误报
+[[ -f monitoring/textfile/backup.prom ]] || scripts/backup.sh full
 docker compose up -d --force-recreate --no-deps server
 scripts/wait-healthy.sh
 [[ -d letsencrypt/live ]] || scripts/cert.sh issue
