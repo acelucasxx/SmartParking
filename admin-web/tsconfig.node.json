@@ -27,6 +27,7 @@
     "src/alarms/**/*.ts",
     "src/users/**/*.ts",
     "src/system/**/*.ts",
-    "src/dashboard/**/*.ts"
+    "src/dashboard/**/*.ts",
+    "src/shell/**/*.ts"
   ]
 }

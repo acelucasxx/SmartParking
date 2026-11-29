@@ -1,0 +1,200 @@
+/*
+ * 设计规范（docs/design/design-system.md）的变量，以及对 Element Plus 主题变量的覆盖。
+ * 在 element-plus/dist/index.css 之后引入，同名变量以这里为准。
+ */
+:root {
+  /* 品牌与结构 */
+  --sp-brand: #ff6e30;
+  --sp-action: #ff6e30; /* 主按钮底色，见规范 1.2；备选 #bf5324 */
+  --sp-brand-1: #fff6f3;
+  --sp-brand-2: #ffebe2;
+  --sp-brand-3: #ffd6c5;
+  --sp-brand-text: #b84f23; /* 浅橙底上的橙色文字（次按钮） */
+  --sp-ink: #1a212d;
+  --sp-ink-2: #2c333e;
+  --sp-ink-3: #3f454f;
+  --sp-on-ink: #ffffff;
+  --sp-on-ink-2: #c9ced8;
+  --sp-on-ink-3: #8a93a5;
+  --sp-link: #376ac2;
+
+  /* 状态：实心（圆点、图表）/ 文字 / 浅底 */
+  --sp-good: #0ca30c;
+  --sp-good-text: #097f09;
+  --sp-good-bg: #e7f6e7;
+  --sp-warn: #fab219;
+  --sp-warn-text: #91670e;
+  --sp-warn-bg: #fff7e8;
+  --sp-off: #898781;
+  --sp-off-text: #706f6a;
+  --sp-off-bg: #f3f3f2;
+  --sp-bad: #c8332f;
+  --sp-bad-text: #c8332f;
+  --sp-bad-bg: #faebea;
+  --sp-info: #3f79dc;
+  --sp-info-text: #376ac2;
+  --sp-info-bg: #ecf2fc;
+
+  /* 文字与底色 */
+  --sp-text: #111111;
+  --sp-text-2: #333333;
+  --sp-text-3: #666666;
+  --sp-text-4: #999999;
+  --sp-border: #e5e5e5;
+  --sp-divider: #f0f0f0;
+  --sp-bg: #f5f5f5;
+  --sp-bg-2: #f8f8f8;
+  --sp-surface: #ffffff;
+
+  --sp-radius-card: 12px;
+  --sp-radius-input: 8px;
+  --sp-shadow-card: 0 2px 8px rgba(26, 33, 45, 0.06);
+  --sp-shadow-float: 0 8px 24px rgba(26, 33, 45, 0.12);
+  --sp-font:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial,
+    sans-serif;
+
+  /* ---------------------------------------------------------------- Element Plus */
+  --el-font-family: var(--sp-font);
+  --el-color-primary: #ff6e30;
+  --el-color-primary-light-3: #ff9a6e;
+  --el-color-primary-light-5: #ffb798;
+  --el-color-primary-light-7: #ffd4c1;
+  --el-color-primary-light-8: #ffe2d6;
+  --el-color-primary-light-9: #fff1ea;
+  --el-color-primary-dark-2: #cc5826;
+
+  /* 语义色取规范里的“文字色”，保证标签、提示里的文字可读；浅底由它混白得到 */
+  --el-color-success: var(--sp-good-text);
+  --el-color-warning: var(--sp-warn-text);
+  --el-color-danger: var(--sp-bad-text);
+  --el-color-error: var(--sp-bad-text);
+  --el-color-info: var(--sp-off-text);
+  --el-color-success-light-3: color-mix(in srgb, var(--el-color-success) 70%, white);
+  --el-color-success-light-5: color-mix(in srgb, var(--el-color-success) 50%, white);
+  --el-color-success-light-7: color-mix(in srgb, var(--el-color-success) 30%, white);
+  --el-color-success-light-8: color-mix(in srgb, var(--el-color-success) 20%, white);
+  --el-color-success-light-9: var(--sp-good-bg);
+  --el-color-success-dark-2: color-mix(in srgb, var(--el-color-success) 80%, black);
+  --el-color-warning-light-3: color-mix(in srgb, var(--el-color-warning) 70%, white);
+  --el-color-warning-light-5: color-mix(in srgb, var(--el-color-warning) 50%, white);
+  --el-color-warning-light-7: color-mix(in srgb, var(--el-color-warning) 30%, white);
+  --el-color-warning-light-8: color-mix(in srgb, var(--el-color-warning) 20%, white);
+  --el-color-warning-light-9: var(--sp-warn-bg);
+  --el-color-warning-dark-2: color-mix(in srgb, var(--el-color-warning) 80%, black);
+  --el-color-danger-light-3: color-mix(in srgb, var(--el-color-danger) 70%, white);
+  --el-color-danger-light-5: color-mix(in srgb, var(--el-color-danger) 50%, white);
+  --el-color-danger-light-7: color-mix(in srgb, var(--el-color-danger) 30%, white);
+  --el-color-danger-light-8: color-mix(in srgb, var(--el-color-danger) 20%, white);
+  --el-color-danger-light-9: var(--sp-bad-bg);
+  --el-color-danger-dark-2: color-mix(in srgb, var(--el-color-danger) 80%, black);
+  --el-color-error-light-3: var(--el-color-danger-light-3);
+  --el-color-error-light-5: var(--el-color-danger-light-5);
+  --el-color-error-light-7: var(--el-color-danger-light-7);
+  --el-color-error-light-8: var(--el-color-danger-light-8);
+  --el-color-error-light-9: var(--el-color-danger-light-9);
+  --el-color-error-dark-2: var(--el-color-danger-dark-2);
+  --el-color-info-light-3: color-mix(in srgb, var(--el-color-info) 70%, white);
+  --el-color-info-light-5: color-mix(in srgb, var(--el-color-info) 50%, white);
+  --el-color-info-light-7: color-mix(in srgb, var(--el-color-info) 30%, white);
+  --el-color-info-light-8: color-mix(in srgb, var(--el-color-info) 20%, white);
+  --el-color-info-light-9: var(--sp-off-bg);
+  --el-color-info-dark-2: color-mix(in srgb, var(--el-color-info) 80%, black);
+
+  --el-text-color-primary: var(--sp-text);
+  --el-text-color-regular: var(--sp-text-2);
+  --el-text-color-secondary: var(--sp-text-3);
+  --el-text-color-placeholder: var(--sp-text-4);
+  --el-border-color: var(--sp-border);
+  --el-border-color-light: var(--sp-border);
+  --el-border-color-lighter: var(--sp-divider);
+  --el-fill-color-light: var(--sp-bg-2);
+  --el-fill-color-lighter: var(--sp-bg-2);
+  --el-bg-color-page: var(--sp-bg);
+  --el-border-radius-base: var(--sp-radius-input);
+  --el-border-radius-small: 6px;
+  --el-box-shadow-light: var(--sp-shadow-card);
+  --el-box-shadow: var(--sp-shadow-float);
+}
+
+/* ---------------------------------------------------------------- 组件形态（规范第 4 节） */
+
+/* 按钮：胶囊；主按钮品牌橙白字、字重 600（规范 1.2 的可读性约束） */
+.el-button:not(.is-circle):not(.is-link):not(.is-text) {
+  border-radius: 999px;
+}
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
+  --el-button-bg-color: var(--sp-action);
+  --el-button-border-color: var(--sp-action);
+  --el-button-hover-bg-color: #ff844f;
+  --el-button-hover-border-color: #ff844f;
+  --el-button-active-bg-color: #e0612a;
+  --el-button-active-border-color: #e0612a;
+  --el-button-disabled-bg-color: var(--sp-brand-3);
+  --el-button-disabled-border-color: var(--sp-brand-3);
+  font-weight: 600;
+}
+/* 次按钮：浅橙底、橙色文字，无描边 */
+.el-button--primary.is-plain {
+  --el-button-bg-color: var(--sp-brand-2);
+  --el-button-border-color: var(--sp-brand-2);
+  --el-button-text-color: var(--sp-brand-text);
+  --el-button-hover-bg-color: var(--sp-brand-3);
+  --el-button-hover-border-color: var(--sp-brand-3);
+  --el-button-hover-text-color: var(--sp-brand-text);
+  font-weight: 600;
+}
+/* 危险按钮统一描边样式，实心红只留给弹窗里的最终确认 */
+.el-button--danger.is-plain {
+  --el-button-bg-color: var(--sp-surface);
+  --el-button-border-color: var(--sp-bad);
+  --el-button-text-color: var(--sp-bad-text);
+  --el-button-hover-bg-color: var(--sp-bad-bg);
+  --el-button-hover-border-color: var(--sp-bad);
+  --el-button-hover-text-color: var(--sp-bad-text);
+}
+.el-button.is-link,
+.el-link.el-link--primary {
+  --el-button-text-color: var(--sp-link);
+  --el-link-text-color: var(--sp-link);
+}
+
+/* 标签：胶囊、无描边 */
+.el-tag {
+  border-radius: 999px;
+  border-color: transparent;
+}
+
+/* 卡片、表格、弹窗 */
+.el-card {
+  --el-card-border-radius: var(--sp-radius-card);
+  border: 0;
+}
+.el-card.is-always-shadow,
+.el-card.is-hover-shadow:hover {
+  box-shadow: var(--sp-shadow-card);
+}
+.el-table {
+  --el-table-header-bg-color: var(--sp-bg-2);
+  --el-table-header-text-color: var(--sp-text-3);
+  --el-table-row-hover-bg-color: var(--sp-brand-1);
+  --el-table-border-color: var(--sp-divider);
+}
+.el-table th.el-table__cell {
+  font-weight: 400;
+  font-size: 12px;
+}
+.el-dialog,
+.el-drawer {
+  --el-dialog-border-radius: 16px;
+  border-radius: 16px;
+}
+.el-tabs__active-bar {
+  height: 3px;
+}
+
+/* 数字列对齐 */
+.num,
+.el-table .cell {
+  font-variant-numeric: tabular-nums;
+}
