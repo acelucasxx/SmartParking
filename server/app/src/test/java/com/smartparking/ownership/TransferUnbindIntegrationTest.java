@@ -415,6 +415,52 @@ class TransferUnbindIntegrationTest {
     }
 
     @Test
+    void concurrentAcceptAndUnbindHaveOneWinner() throws Exception {
+        // QA-01 K-11：接收转让与主人解绑都先锁设备行，同时发生时只有一方成功，不会出现“已转给新主人、又被原主人解绑”
+        String token = create().get("token").asText();
+        long buyer = user("买家");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<String> accepted = pool.submit(() -> {
+            start.await();
+            return accept(buyer, token).andReturn().getResponse().getContentAsString();
+        });
+        Future<String> unbound = pool.submit(() -> {
+            start.await();
+            return as(owner, post("/api/app/devices/{d}/unbind", device))
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+        });
+        start.countDown();
+        int acceptCode =
+                json.readTree(accepted.get(30, TimeUnit.SECONDS)).get("code").asInt();
+        int unbindCode =
+                json.readTree(unbound.get(30, TimeUnit.SECONDS)).get("code").asInt();
+        pool.shutdown();
+
+        Map<String, Object> d = jdbc.sql("SELECT bind_status, owner_user_id FROM device WHERE id = ?")
+                .param(device)
+                .query()
+                .singleRow();
+        if (acceptCode == 0) {
+            assertThat(unbindCode).as("转让先完成，原主人已不是主人").isEqualTo(ErrorCode.NOT_FOUND.code());
+            assertThat(d.get("bind_status")).isEqualTo("BOUND");
+            assertThat(((Number) d.get("owner_user_id")).longValue()).isEqualTo(buyer);
+        } else {
+            assertThat(unbindCode).as("解绑先完成").isZero();
+            assertThat(acceptCode).as("卡片随解绑作废").isEqualTo(ErrorCode.TRANSFER_CANCELLED.code());
+            assertThat(d.get("bind_status")).isEqualTo("PENDING");
+        }
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ownership_log WHERE device_id = ?")
+                        .param(device)
+                        .query(Long.class)
+                        .single())
+                .as("只记一次归属变更")
+                .isEqualTo(1);
+    }
+
+    @Test
     void previewShowsCardDetailsAndState() throws Exception {
         JsonNode card = create();
         String token = card.get("token").asText();
