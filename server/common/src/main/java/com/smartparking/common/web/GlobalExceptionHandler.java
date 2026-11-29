@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -54,6 +56,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleTooLarge(MaxUploadSizeExceededException e) {
         return respond(ErrorCode.IMPORT_FILE_INVALID, "文件超过大小限制（5 MB）");
+    }
+
+    /**
+     * 路径存在但方法或 Content-Type 不匹配（如用 JSON 调上传接口、对只读接口发 PUT）。这类请求在路由阶段就失败，
+     * 还没走到登录与角色拦截器，也不会执行任何接口逻辑；按参数错误返回，而不是落到兜底的 500（QA-04）。
+     */
+    @ExceptionHandler({HttpRequestMethodNotSupportedException.class, HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<ApiResponse<Void>> handleUnsupported(Exception e) {
+        String message = e instanceof HttpRequestMethodNotSupportedException ? "不支持的请求方法" : "不支持的 Content-Type";
+        return respond(ErrorCode.BAD_REQUEST, message);
     }
 
     /** 没有对应接口的路径 */
