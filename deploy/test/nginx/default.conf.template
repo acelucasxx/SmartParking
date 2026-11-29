@@ -1,6 +1,17 @@
 # 由 nginx 镜像启动时渲染：只替换 ${DOMAIN}，其余 $ 变量原样保留给 nginx。
 # 后台管理端（静态文件）与接口同域：/api/ 转发到业务服务，其他路径都不转发，/internal/、/actuator/ 不对外。
 
+# 按来源 IP 限流（INF-07，QA-04 建议）：超出时返回契约里的 429 / 10011。
+# 激活码、后台账号另有按 SN、按账号的错误次数锁定，这里只挡住大量请求。
+#   api    全部接口：每秒 20 次，突发 40。小程序用户可能共用运营商出口 IP，留足余量
+#   login  后台登录：每分钟 10 次，突发 5
+#   card   邀请 / 转让卡片（按 token 访问）：每分钟 30 次，突发 10，进一步限制猜测
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=card:5m rate=30r/m;
+limit_req_status 429;
+limit_req_log_level warn;
+
 server {
     listen 80;
     server_name ${DOMAIN};
@@ -39,7 +50,27 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $upstream http://server:8080;
 
+    error_page 429 = @too_many_requests;
+    location @too_many_requests {
+        default_type application/json;
+        return 429 '{"code":10011,"message":"操作过于频繁，请稍后再试"}';
+    }
+
     location /api/ {
+        limit_req zone=api burst=40 nodelay;
+
+        location = /api/admin/auth/login {
+            limit_req zone=login burst=5 nodelay;
+            limit_req zone=api burst=40 nodelay;
+            proxy_pass $upstream;
+        }
+
+        location ~ ^/api/app/(invites|transfers)/ {
+            limit_req zone=card burst=10 nodelay;
+            limit_req zone=api burst=40 nodelay;
+            proxy_pass $upstream;
+        }
+
         proxy_pass $upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

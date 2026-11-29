@@ -98,4 +98,4 @@
 
 - 小程序与后台前端本身（XSS 等）：两端都用框架模板渲染，代码里没有 `v-html`、`rich-text` 等插入 HTML 的写法。上线前随渗透测试一并检查。
 - 设备侧（MQTT）：设备只能订阅、发布自己 IMEI 的主题，按 IMEI 派生密码，见 [device-access.md](../iot/device-access.md) 与 `MqttAccessIntegrationTest`。
-- 速率限制：除激活码与后台登录外，接口没有全局限流。建议上线前在网关或 Nginx 配置按 IP / 用户的限流，并写进上线手册（INF-07）。
+- 速率限制：除激活码与后台登录的错误次数锁定外，INF-07 在 Nginx 按来源 IP 限流（全部接口、后台登录、邀请 / 转让卡片分别设限），超出时返回 429 / 10011，见 [上线手册](../ops/runbook.md) 第 8 节。

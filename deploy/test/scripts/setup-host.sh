@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在服务器上执行一次（root）：关闭 SSH 密码登录，安装 Docker 与 compose 插件，设置时区与日志轮转，注册证书续期定时器。
+# 在服务器上执行一次（root）：关闭 SSH 密码登录，安装 Docker 与 compose 插件，设置时区与日志轮转，定时任务由 install-timers.sh 注册。
 # 适用于 Alibaba Cloud Linux 4（发行版自带 moby 与 docker-compose-plugin）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,31 +28,5 @@ fi
 systemctl enable --now docker
 systemctl restart docker
 
-cat > /etc/systemd/system/smartparking-cert.service <<UNIT
-[Unit]
-Description=SmartParking: renew Let's Encrypt certificate
-After=docker.service
-
-[Service]
-Type=oneshot
-WorkingDirectory=${root}
-ExecStart=${root}/scripts/cert.sh renew
-UNIT
-
-cat > /etc/systemd/system/smartparking-cert.timer <<UNIT
-[Unit]
-Description=SmartParking: daily certificate renewal check
-
-[Timer]
-OnCalendar=*-*-* 03:40:00
-RandomizedDelaySec=30m
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-UNIT
-
-systemctl daemon-reload
-systemctl enable --now smartparking-cert.timer
 docker version --format 'docker {{.Server.Version}}'
 docker compose version
