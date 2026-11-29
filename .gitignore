@@ -8,3 +8,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# 设计参考截图（第三方作品，只供内部参考，不进仓库）
+design/reference/
