@@ -19,6 +19,16 @@ exec 9>backup/.lock
 flock -w 600 9 || { echo "另一个备份任务正在运行" >&2; exit 1; }
 
 log() { echo "$(date '+%F %T') $*"; }
+
+# 备份状态写给 node-exporter 的 textfile 采集（INF-08），超过 26 小时没有成功的全量备份即告警
+textfile() {
+  local dir=monitoring/textfile
+  mkdir -p "$dir"
+  printf '# HELP smartparking_backup_last_success_timestamp_seconds 最近一次成功的全量备份\n# TYPE smartparking_backup_last_success_timestamp_seconds gauge\nsmartparking_backup_last_success_timestamp_seconds %s\n' \
+    "$(date +%s)" > "$dir/backup.prom.tmp"
+  chmod 644 "$dir/backup.prom.tmp"
+  mv "$dir/backup.prom.tmp" "$dir/backup.prom"
+}
 sql() { docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B -e "$0"' "$1" </dev/null; }
 
 archive_binlogs() {
@@ -26,8 +36,12 @@ archive_binlogs() {
   mapfile -t files < <(sql "SHOW BINARY LOGS" | awk '{print $1}')
   # 最后一个是正在写入的文件，下次再归档
   local closed=("${files[@]:0:${#files[@]}-1}") copied=0
+  # 比最早一份全量备份还旧的 binlog 恢复时用不上，不再归档（否则每次复制过来又被 prune 删掉）
+  local keep_from
+  keep_from="$(oldest_start)"
   for f in "${closed[@]}"; do
     [[ -f "$binlog_dir/$f" ]] && continue
+    if [[ -n "$keep_from" && "$f" < "$keep_from" ]]; then continue; fi
     docker cp -q "sp-mysql:/var/lib/mysql/$f" "$binlog_dir/$f.tmp" </dev/null
     chmod 600 "$binlog_dir/$f.tmp"
     mv "$binlog_dir/$f.tmp" "$binlog_dir/$f"
@@ -43,16 +57,20 @@ start_file_of() {
   dump_header "$1" | sed -nE "s/.*SOURCE_LOG_FILE='([^']+)'.*/\1/p" | head -1
 }
 
+# 最早一份业务库全量备份对应的 binlog 起点；还没有全量备份时为空
+oldest_start() {
+  local oldest
+  oldest="$(ls -1 "$full_dir"/smartparking-*.sql.gz 2>/dev/null | head -1 || true)"
+  [[ -n "$oldest" ]] && start_file_of "$oldest" || true
+}
+
 prune() {
   # 只按业务库的全量备份清理；演练库（SOURCE_DB）的备份不参与，以免误删业务库恢复需要的 binlog
   [[ "$db" == smartparking ]] || return 0
   # 按修改时间清理：文件名里的时间只用于排序
   find "$full_dir" -name 'smartparking-*.sql.gz' -mmin +$((keep_days * 24 * 60)) -print -delete | sed 's/^/删除过期全量备份 /'
-  local oldest
-  oldest="$(ls -1 "$full_dir"/smartparking-*.sql.gz 2>/dev/null | head -1 || true)"
-  [[ -n "$oldest" ]] || return 0
   local keep_from
-  keep_from="$(start_file_of "$oldest")"
+  keep_from="$(oldest_start)"
   [[ -n "$keep_from" ]] || return 0
   for f in "$binlog_dir"/binlog.[0-9]*; do
     [[ -e "$f" ]] || continue
@@ -78,6 +96,7 @@ case "${1:-}" in
     log "完成 $(du -h "$out" | cut -f1)，binlog 起点 $(start_file_of "$out")"
     archive_binlogs
     prune
+    if [[ "$db" == smartparking ]]; then textfile; fi
     ;;
   binlog)
     archive_binlogs

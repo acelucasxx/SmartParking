@@ -1,0 +1,522 @@
+# 告警规则（INF-08），由 Grafana 启动时加载，通知发到企业微信群（contact point 见 scripts/render.sh）。
+# 阈值调整后重新部署；规则在 Grafana 界面只读。
+apiVersion: 1
+groups:
+- orgId: 1
+  name: 服务
+  folder: 智能车位
+  interval: 30s
+  rules:
+  - uid: sp-server-down
+    title: 业务服务不可用
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: up{job="server"}
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+    noDataState: Alerting
+    execErrState: Error
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: 业务服务不可用
+      description: Prometheus 采集不到业务服务（sp-server）。查看 docker compose ps 与 docker compose logs --tail 200 server；无法尽快恢复时执行 scripts/rollback.sh。
+  - uid: sp-emqx-down
+    title: EMQX 不可用
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: up{job="emqx"}
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+    noDataState: Alerting
+    execErrState: Error
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: EMQX 不可用，设备无法接入
+      description: Prometheus 采集不到 EMQX（sp-emqx）。查看 docker compose logs --tail 200 emqx。
+  - uid: sp-mqtt-link
+    title: 业务服务与 broker 断开
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: max(smartparking_mqtt_connected)
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    labels:
+      severity: critical
+    annotations:
+      summary: 业务服务与 EMQX 的 MQTT 连接断开，无法下发指令
+      description: 持续 2 分钟。业务服务会自动重连；不恢复时查看 server 与 emqx 日志。
+  - uid: sp-metrics-stale
+    title: 业务指标停止更新
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: time() - max(smartparking_metrics_refreshed_seconds)
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 300
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: 业务指标 {{ humanize $values.B.Value }} 秒没有更新
+      description: 业务服务汇总业务指标失败，通常是数据库不可用。查看 server 日志。
+  - uid: sp-error-logs
+    title: 业务服务错误日志增多
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: loki
+      model:
+        refId: A
+        expr: sum(count_over_time({container="sp-server", level="ERROR"}[5m]))
+        queryType: instant
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 5
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    labels:
+      severity: warning
+    annotations:
+      summary: 业务服务 5 分钟内 ERROR 日志 {{ humanize $values.B.Value }} 条
+      description: 在 Grafana 探索页用 Loki 查询 {container="sp-server", level="ERROR"}。
+- orgId: 1
+  name: 业务
+  folder: 智能车位
+  interval: 1m
+  rules:
+  - uid: sp-online-rate
+    title: 设备在线率低
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: max(smartparking_devices{state="online"}) / (max(smartparking_devices{state="bound"}) >= 10)
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 0.8
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: 已绑定设备在线率 {{ humanizePercentage $values.B.Value }}
+      description: 已绑定设备不少于 10 台时，在线率低于 80% 持续 10 分钟。可能是 EMQX、网络或运营商问题；在后台设备列表按在线状态筛选。
+  - uid: sp-command-success
+    title: 远程控制成功率低
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: sum(max by (result) (smartparking_commands_last_hour{result="success"})) / (sum(max by (result) (smartparking_commands_last_hour)) >= 20)
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 0.9
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: 最近 1 小时远程控制成功率 {{ humanizePercentage $values.B.Value }}
+      description: 最近 1 小时已终结的指令不少于 20 条时，成功率低于 90% 持续 10 分钟。在后台指令记录里按结果筛选。
+  - uid: sp-new-alarms
+    title: 有新的设备告警
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: max(smartparking_alarms_recent)
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    labels:
+      severity: warning
+    annotations:
+      summary: 最近 15 分钟有 {{ humanize $values.B.Value }} 条设备告警未处理
+      description: 电机故障、遇阻、红外防砸、连续超时、离线超 24 小时等，请到后台告警中心处理。
+- orgId: 1
+  name: 主机
+  folder: 智能车位
+  interval: 1m
+  rules:
+  - uid: sp-disk
+    title: 磁盘空间不足
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: 1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.85
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: 系统盘已用 {{ humanizePercentage $values.B.Value }}
+      description: 查看 du -sh /opt/smartparking/backup /var/lib/docker。备份保留不得少于 8 天。
+  - uid: sp-memory
+    title: 内存不足
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 0.1
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: 可用内存只剩 {{ humanizePercentage $values.B.Value }}
+      description: 查看 docker stats --no-stream。
+  - uid: sp-backup-stale
+    title: 数据库备份过期
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: time() - smartparking_backup_last_success_timestamp_seconds
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 93600
+    noDataState: Alerting
+    execErrState: Error
+    for: 0s
+    labels:
+      severity: critical
+    annotations:
+      summary: 超过 26 小时没有成功的全量备份
+      description: 查看 journalctl -u smartparking-backup -n 50；手动补一次 scripts/backup.sh full。
+  - uid: sp-cert-expiry
+    title: 证书即将到期
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: "(smartparking_cert_expiry_timestamp_seconds - time()) / 86400"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 14
+    noDataState: Alerting
+    execErrState: Error
+    for: 0s
+    labels:
+      severity: warning
+    annotations:
+      summary: 证书 {{ humanize $values.B.Value }} 天后到期
+      description: 自动续期可能失败。查看 journalctl -u smartparking-cert -n 50；手动续期 scripts/cert.sh renew。

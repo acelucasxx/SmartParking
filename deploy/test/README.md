@@ -42,6 +42,7 @@
 | emqx | `emqx/emqx:5.8.6` | 8883 | 设备只能从 8883（TLS）接入；1883 只给容器内网的业务服务用；WebSocket 关闭。认证、主题权限、连接事件与本地环境一致 |
 | mysql | `mysql:8.4.13` | 无（本机 3306） | 数据在卷 `smartparking_mysql-data`；binlog 保留 8 天 |
 | redis | `redis:7.4-alpine` | 无 | AOF 持久化 |
+| 监控 | Prometheus、node-exporter、Loki、Alloy、Grafana | 无（Grafana 本机 3000） | 看板、日志检索、告警到企业微信群，见 [monitoring/README.md](monitoring/README.md)（INF-08） |
 | mysql-tools | `smartparking/mysql-tools:8.4.13` | — | 只在恢复时临时运行：官方镜像没有 `mysqlbinlog`，由 [mysql-tools/Dockerfile](mysql-tools/Dockerfile) 在本机构建 |
 
 安全组只需放行 22、80、443、8883。
@@ -128,6 +129,12 @@ ssh sp-test 'cd /opt/smartparking && docker compose ps'
 ssh sp-test 'cd /opt/smartparking && docker compose logs -f --tail 200 server'
 ```
 
+监控看板（Grafana）建好隧道后打开 <http://localhost:3000>，用法见 [monitoring/README.md](monitoring/README.md)：
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 sp-test
+```
+
 EMQX 控制台（用户 `admin`，密码是 `.env` 中的 `EMQX_DASHBOARD_PASSWORD`），建好隧道后打开 <http://localhost:18083>：
 
 ```bash
@@ -162,5 +169,4 @@ ssh sp-test "cd /opt/smartparking && scripts/restore.sh --until '2026-12-01 14:2
 
 ## 尚未包含
 
-- 监控与告警：INF-08。
 - 异地备份（OSS）与云盘自动快照：上线手册第 5 节，需在阿里云控制台配置。

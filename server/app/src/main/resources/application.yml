@@ -82,8 +82,14 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # prometheus：监控（INF-08）；测试 / 生产环境 Nginx 不转发 /actuator/，只在容器内网可访问
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
         enabled: true
+  metrics:
+    # 接口时延直方图：监控看板与压测（INF-09）按 P95 统计（PRD 9：接口 P95 ≤ 300 ms）
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

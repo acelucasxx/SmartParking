@@ -88,6 +88,7 @@ DOMAIN=<生产域名> scripts/deploy.sh sp-prod
 - [ ] 安全组只放行 22（限定来源 IP）、80、443、8883
 - [ ] 真机设备（EXT-06）已确认支持 Let's Encrypt 根证书 ISRG Root X1，能连上 8883
 - [ ] 压测（INF-09）结果满足 PRD 9 的性能指标
+- [ ] 监控看板有数据，企业微信群能收到测试告警（INF-08）
 
 ## 3. 日常发布
 
@@ -158,7 +159,7 @@ curl -s https://<域名>/api/app/devices
 **本机备份防不了整盘损坏**：备份与数据库在同一块云盘上。生产必须另外做两件事：
 
 1. **云盘自动快照**：在阿里云控制台给系统盘设置快照策略，每天一次，保留 7 天。防的是整台服务器或云盘损坏。
-2. **异地备份**：把 `backup/` 每小时同步到 OSS 或另一地域，例如用 ossutil 配一个定时任务。防的是快照与云盘一起丢失，可以和 INF-08 一起做。
+2. **异地备份**：把 `backup/` 每小时同步到 OSS 或另一地域，例如用 ossutil 配一个定时任务。防的是快照与云盘一起丢失。尚未配置：需要先开通 OSS。
 
 各种情况下最多丢多少数据：
 
@@ -269,4 +270,10 @@ ssh sp-prod 'cd /opt/smartparking && scripts/rollback.sh'
 | 备份失败 | `journalctl -u smartparking-backup -n 50`；手动补一次：`scripts/backup.sh full` |
 | 证书续期失败 | `journalctl -u smartparking-cert -n 50`；检查 80 端口与 DNS 解析；手动续期：`scripts/cert.sh renew` |
 
-监控与告警（在线率、指令成功率、服务与 EMQX 告警）在 INF-08 中接入。在那之前，靠上线后观察日志和每日检查备份。
+## 11. 监控与告警
+
+Grafana 看板“智能车位 · 运行概览”（在线率、指令成功率、告警数、接口时延、主机资源、备份与证书）、Loki 日志检索、告警规则与企业微信群通知，见 [deploy/test/monitoring/README.md](../../deploy/test/monitoring/README.md)（INF-08）。发布后观察 10 分钟时，直接看这个看板。
+
+生产环境上线前：
+- 建一个只接收生产告警的企业微信群，把机器人地址写进生产 `.env` 的 `WECOM_WEBHOOK_URL`；
+- 在 Grafana 的联系点页面发一条测试消息，确认群里能收到。

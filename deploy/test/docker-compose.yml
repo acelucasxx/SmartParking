@@ -150,7 +150,90 @@ services:
     depends_on:
       - server
 
+  # ---------------------------------------------------------------- 监控（INF-08），见 monitoring/README.md
+  # 全部只在容器内网互通；Grafana 只绑定本机回环地址，经 SSH 隧道访问
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: sp-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    mem_limit: 512m
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.0
+    container_name: sp-node-exporter
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      # backup.sh、cert.sh 把备份时间、证书到期时间写到这里
+      - --collector.textfile.directory=/textfile
+    pid: host
+    mem_limit: 64m
+    volumes:
+      - /:/host:ro,rslave
+      - ./monitoring/textfile:/textfile:ro
+
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: sp-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yaml"]
+    mem_limit: 512m
+    volumes:
+      - ./monitoring/loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.7.1
+    container_name: sp-alloy
+    restart: unless-stopped
+    command: ["run", "--storage.path=/var/lib/alloy/data", "--disable-reporting", "/etc/alloy/config.alloy"]
+    mem_limit: 256m
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: sp-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Asia/Shanghai
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3000/
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 256m
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+
 volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
   mysql-data:
   redis-data:
   emqx-data:

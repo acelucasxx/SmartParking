@@ -16,6 +16,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // 监控（INF-08）：/actuator/prometheus 由 Prometheus 在容器内网采集，Nginx 不转发 /actuator/
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 
     // 数据库：连接池 + Flyway 迁移（脚本在 src/main/resources/db/migration）
     implementation("org.springframework.boot:spring-boot-starter-jdbc")

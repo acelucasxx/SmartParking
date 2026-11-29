@@ -12,6 +12,11 @@ images=(
   eclipse-temurin:17-jre
   nginx:1.27-alpine
   certbot/certbot:v3.1.0
+  prom/prometheus:v3.2.1
+  prom/node-exporter:v1.9.0
+  grafana/loki:3.4.2
+  grafana/alloy:v1.7.1
+  grafana/grafana:11.5.2
 )
 
 missing=()

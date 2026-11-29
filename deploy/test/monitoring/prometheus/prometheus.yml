@@ -1,0 +1,26 @@
+# Prometheus 采集配置（INF-08）。全部在容器内网采集，不对外开放。
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # 业务服务：业务指标（smartparking_*，见 BusinessMetrics）、HTTP 时延、JVM
+  - job_name: server
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["server:8080"]
+
+  # EMQX：连接数、消息收发与丢弃
+  - job_name: emqx
+    metrics_path: /api/v5/prometheus/stats
+    static_configs:
+      - targets: ["emqx:18083"]
+
+  # 宿主机：CPU、内存、磁盘；textfile 目录里还有备份与证书的状态（backup.sh、cert.sh 写入）
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
