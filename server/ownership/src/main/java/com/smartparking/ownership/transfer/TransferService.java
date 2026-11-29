@@ -331,8 +331,10 @@ public class TransferService {
                 .optional();
     }
 
+    /** 昵称可以为空（微信不再默认下发昵称）：单列查询为 NULL 时列表里是 null 元素，不能直接 findFirst */
     private String nicknameOf(long userId) {
         return jdbc.sql("SELECT nickname FROM app_user WHERE id = ?").param(userId).query(String.class).list().stream()
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }

@@ -33,6 +33,9 @@ public class InMemoryDeviceLink {
     final ExecutorService uplinkThread = Executors.newSingleThreadExecutor();
     public volatile boolean connected = true;
     public volatile boolean failNextOpenOrClose;
+    /** 链路显示已连接、但下一次查询发布失败（如业务服务刚连上 broker 时的竞态） */
+    public volatile boolean failNextQuery;
+
     public DownlinkSender sender;
     private ObjectProvider<UplinkDispatcher> dispatcher;
 
@@ -60,6 +63,10 @@ public class InMemoryDeviceLink {
                 boolean motion = decoded.command()
                         .filter(c -> c != GateCommand.QUERY_STATUS)
                         .isPresent();
+                if (!motion && failNextQuery) {
+                    failNextQuery = false;
+                    throw new DeviceLinkUnavailableException("测试：查询发布失败");
+                }
                 if (motion && failNextOpenOrClose) {
                     failNextOpenOrClose = false;
                     throw new DeviceLinkUnavailableException("测试：发布失败");

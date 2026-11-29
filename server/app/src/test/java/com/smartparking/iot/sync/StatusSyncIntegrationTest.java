@@ -135,6 +135,20 @@ class StatusSyncIntegrationTest {
     }
 
     @Test
+    void connectionQueryIsRetriedWhileTheLinkIsNotUpYet() throws InterruptedException {
+        // 业务服务刚启动：已能处理 EMQX 的连接事件，自己的 MQTT 客户端还没连上（QA-02 端到端测试复现）
+        link.connected = false;
+        connections.handle("client.connected", "dtu-" + imei, System.currentTimeMillis(), null);
+        Thread.sleep(2_500);
+        assertThat(queries()).isZero();
+
+        link.connected = true;
+        await().atMost(Duration.ofSeconds(8)).until(() -> db().statusRefreshedAt() != null);
+        assertThat(queries()).isEqualTo(1);
+        assertThat(db().gateStatus()).isEqualTo(GateStatus.CLOSED);
+    }
+
+    @Test
     void disconnectionDoesNotQuery() throws InterruptedException {
         connections.handle("client.disconnected", "dtu-" + imei, System.currentTimeMillis(), "sock_closed");
         Thread.sleep(500);
@@ -226,6 +240,21 @@ class StatusSyncIntegrationTest {
         connectedAndSilentFor(Duration.ofDays(1));
         assertThat(sync.pollDue()).isZero();
         assertThat(queries()).isZero();
+    }
+
+    @Test
+    void failedSendReleasesTheClaimSoTheNextTickRetries() {
+        // 业务服务刚连上 broker 时，isConnected 已为 true、发布仍可能失败（QA-02 端到端测试复现）：
+        // 不能把这次没发出去的查询记作已查，否则要等一个完整周期（默认 5 分钟）才再查
+        connectedAndSilentFor(Duration.ofMinutes(6));
+        link.failNextQuery = true;
+        assertThat(sync.pollDue()).isZero();
+        assertThat(lastPollAt()).isNull();
+        assertThat(queries()).isZero();
+
+        assertThat(sync.pollDue()).isEqualTo(1);
+        assertThat(lastPollAt()).isNotNull();
+        assertThat(queries()).isEqualTo(1);
     }
 
     @Test

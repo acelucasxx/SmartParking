@@ -11,6 +11,7 @@ import com.smartparking.iot.presence.DeviceConnectionEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,7 +52,11 @@ public class StatusSyncService {
     private final SystemSettings settings;
     private final TaskScheduler scheduler;
     private final Duration connectDelay;
+    private final Duration connectRetry;
     private final Clock clock = Clock.systemUTC();
+
+    /** 上线查询因链路不可用没发出时最多再试几次（间隔 connect-retry，默认约 1 分钟） */
+    static final int CONNECT_ATTEMPTS = 12;
 
     public StatusSyncService(
             DeviceDirectory directory,
@@ -59,13 +64,15 @@ public class StatusSyncService {
             StatusPollRepository repository,
             SystemSettings settings,
             TaskScheduler scheduler,
-            @Value("${smartparking.status-sync.connect-delay:2s}") Duration connectDelay) {
+            @Value("${smartparking.status-sync.connect-delay:2s}") Duration connectDelay,
+            @Value("${smartparking.status-sync.connect-retry:5s}") Duration connectRetry) {
         this.directory = directory;
         this.sender = sender;
         this.repository = repository;
         this.settings = settings;
         this.scheduler = scheduler;
         this.connectDelay = connectDelay;
+        this.connectRetry = connectRetry;
     }
 
     /**
@@ -74,38 +81,63 @@ public class StatusSyncService {
      * @return 是否已发出；设备未登记或链路不可用时为 false（设备不在线时等它上线由连接事件触发）
      */
     public boolean requestQuery(long deviceId) {
+        return query(deviceId) == Outcome.SENT;
+    }
+
+    private enum Outcome {
+        SENT,
+        UNKNOWN_DEVICE,
+        LINK_UNAVAILABLE
+    }
+
+    private Outcome query(long deviceId) {
         var device = directory.findById(deviceId);
         if (device.isEmpty()) {
-            return false;
+            return Outcome.UNKNOWN_DEVICE;
         }
         Instant now = clock.instant();
         if (!send(device.get().imei(), device.get().rs485Address())) {
-            return false;
+            return Outcome.LINK_UNAVAILABLE;
         }
         repository.markPolled(deviceId, now);
-        return true;
+        return Outcome.SENT;
     }
 
     /**
      * 上线后同步闸杆、车位状态。EMQX 在连接建立时即发事件，设备此刻可能还没订阅下行主题，立即下发会丢，故延迟一会儿；
      * 同时避免在 EMQX 回调线程里发布。
+     *
+     * <p>业务服务刚启动时，HTTP 已能处理 EMQX 的连接事件，自己的 MQTT 客户端却可能还没连上 broker（QA-02 端到端测试复现）。
+     * 这时查询发不出去，而连接事件已刷新 {@code last_seen_at}，定时查询要等一个完整周期（默认 5 分钟）才会再查，
+     * 期间闸杆状态为未知、绑定后也迟迟不显示“联网成功”。所以链路不可用时每隔 {@code connect-retry} 重试，最多
+     * {@value #CONNECT_ATTEMPTS} 次。
      */
     @EventListener
     public void onConnection(DeviceConnectionEvent event) {
         if (event.state() != ConnectionState.CONNECTED) {
             return;
         }
+        scheduleConnectQuery(event, 1, clock.instant().plus(connectDelay));
+    }
+
+    private void scheduleConnectQuery(DeviceConnectionEvent event, int attempt, Instant at) {
         scheduler.schedule(
                 () -> {
                     try {
-                        if (requestQuery(event.deviceId())) {
+                        Outcome outcome = query(event.deviceId());
+                        if (outcome == Outcome.SENT) {
                             log.debug("{} 上线后查询状态", event.imei());
+                        } else if (outcome == Outcome.LINK_UNAVAILABLE && attempt < CONNECT_ATTEMPTS) {
+                            scheduleConnectQuery(
+                                    event, attempt + 1, clock.instant().plus(connectRetry));
+                        } else if (outcome == Outcome.LINK_UNAVAILABLE) {
+                            log.warn("{} 上线后查询状态未发出：与 broker 的链路一直不可用，等定时查询", event.imei());
                         }
                     } catch (RuntimeException e) {
                         log.warn("{} 上线后查询状态失败：{}", event.imei(), e.getMessage());
                     }
                 },
-                clock.instant().plus(connectDelay));
+                at);
     }
 
     @Scheduled(
@@ -125,7 +157,8 @@ public class StatusSyncService {
         if (minutes <= 0 || !sender.isConnected()) {
             return 0;
         }
-        Instant now = clock.instant();
+        // 截到毫秒，与 DATETIME(3) 一致：认领失败撤销时按写入的值精确匹配
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Instant dueBefore = now.minus(Duration.ofMinutes(minutes));
         int sent = 0;
         long after = 0;
@@ -140,6 +173,7 @@ public class StatusSyncService {
                     continue;
                 }
                 if (!send(device.get().imei(), device.get().rs485Address())) {
+                    repository.release(deviceId, now);
                     log.warn("定时状态查询中断：与 broker 的连接不可用");
                     return sent;
                 }

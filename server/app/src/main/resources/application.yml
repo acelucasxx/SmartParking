@@ -37,6 +37,8 @@ smartparking:
     tick: 30s
     # 连接事件后延迟多久查询，等设备订阅好下行主题
     connect-delay: 2s
+    # 上线查询因业务服务自己还没连上 broker 而没发出时的重试间隔，最多 12 次（约 1 分钟）
+    connect-retry: 5s
 
   user:
     # 小程序会话有效期（BIZ-01）；到期后前端重新 wx.login 静默登录。生产必须通过环境变量提供 data-key（手机号加密主密钥）

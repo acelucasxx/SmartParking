@@ -58,6 +58,17 @@ class StatusPollRepository {
                 > 0;
     }
 
+    /**
+     * 认领后没有发出去（与 broker 的链路不可用）：撤销本次认领，下一轮立刻重试，而不是等一个完整周期。
+     * 只撤销自己写下的时刻；期间若已有上行或别的查询改写了它，保持不变。
+     */
+    void release(long deviceId, Instant claimedAt) {
+        jdbc.sql("UPDATE device_runtime SET last_poll_at = NULL WHERE device_id = :id AND last_poll_at = :at")
+                .param("id", deviceId)
+                .param("at", DbTime.toDb(claimedAt))
+                .update();
+    }
+
     /** 事件触发的查询（连接、绑定）也记下时刻，避免紧接着又被定时查询重复下发 */
     void markPolled(long deviceId, Instant now) {
         jdbc.sql("UPDATE device_runtime SET last_poll_at = :now WHERE device_id = :id")
