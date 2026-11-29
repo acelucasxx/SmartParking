@@ -448,6 +448,18 @@ class TransferUnbindIntegrationTest {
     }
 
     @Test
+    void previewWorksWhenTheOwnerHasNoNickname() throws Exception {
+        // 微信不再默认下发昵称，app_user.nickname 可以为空（QA-02 端到端测试发现此处曾返回 500）
+        jdbc.sql("UPDATE app_user SET nickname = NULL WHERE id = ?")
+                .param(owner)
+                .update();
+        String token = create().get("token").asText();
+        JsonNode p = data(as(user("买家"), get("/api/app/transfers/{t}", token)));
+        assertThat(p.get("fromNickname").asText()).isNotBlank();
+        assertThat(p.get("state").asText()).isEqualTo("VALID");
+    }
+
+    @Test
     void expiryJobMarksLapsedTransfers() throws Exception {
         long id = create().get("id").asLong();
         jdbc.sql("UPDATE device_transfer SET expire_at = ? WHERE id = ?")
