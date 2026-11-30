@@ -262,7 +262,7 @@
   margin-bottom: 16px;
 }
 /* 查询 / 重置与输入框底边对齐：占一个看不见的标签位 */
-.sp-filters .el-form-item.actions .el-form-item__label {
+.el-form--inline .el-form-item.actions .el-form-item__label {
   visibility: hidden;
 }
 .sp-table-card {

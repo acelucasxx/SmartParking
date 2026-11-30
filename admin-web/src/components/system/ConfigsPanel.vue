@@ -72,33 +72,24 @@ async function submit() {
       修改写入操作日志，最长 1
       分钟内全部实例生效。休眠窗口须大于定时查询间隔，离线窗口须大于休眠窗口（PRD 8.5）。
     </div>
-    <el-table v-loading="loading" :data="configs" empty-text="没有业务参数">
-      <el-table-column label="参数" min-width="240">
-        <template #default="{ row }">
-          <div>{{ row.description }}</div>
-          <div class="muted key">{{ row.key }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column label="当前值" width="100">
-        <template #default="{ row }"
-          ><b>{{ row.value }}</b></template
-        >
-      </el-table-column>
-      <el-table-column label="范围" width="120">
-        <template #default="{ row }">{{ ruleText(row.key) || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="最近修改" width="200">
-        <template #default="{ row }"
-          >{{ row.updatedBy ? `${row.updatedBy} · ` : ''
-          }}{{ formatDateTime(row.updatedAt) }}</template
-        >
-      </el-table-column>
-      <el-table-column label="操作" width="80">
-        <template #default="{ row }"
-          ><el-button link type="primary" @click="openEdit(row)">修改</el-button></template
-        >
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="settings">
+      <p v-if="!loading && !configs.length" class="muted">没有业务参数</p>
+      <div v-for="c in configs" :key="c.key" class="setting">
+        <div class="setting__text">
+          <b>{{ c.description }}</b>
+          <span class="muted"
+            ><code class="key">{{ c.key }}</code
+            >{{ ruleText(c.key) ? ` · 范围 ${ruleText(c.key)}` : '' }}</span
+          >
+          <span class="muted small"
+            >最近修改：{{ c.updatedBy ? `${c.updatedBy} · ` : ''
+            }}{{ formatDateTime(c.updatedAt) }}</span
+          >
+        </div>
+        <span class="setting__value">{{ c.value }}</span>
+        <el-button type="primary" plain @click="openEdit(c)">修改</el-button>
+      </div>
+    </div>
 
     <el-dialog v-model="edit.show" title="修改业务参数" width="440px" :close-on-click-modal="false">
       <template v-if="edit.config">
@@ -126,22 +117,53 @@ async function submit() {
 
 <style scoped>
 .bar {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 16px 0;
+  border-top: 1px solid var(--sp-divider);
+}
+.setting__text {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setting__text b {
+  font-size: 14px;
+  color: var(--sp-text);
+}
+.setting__value {
+  min-width: 64px;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--sp-text);
+  font-variant-numeric: tabular-nums;
+}
+.small {
+  font-size: 12px;
 }
 .key {
   font-family: Menlo, Consolas, monospace;
   font-size: 12px;
+  margin-right: 4px;
 }
 .target {
   margin-bottom: 12px;
 }
 .error {
   margin-top: 8px;
-  color: var(--el-color-danger);
+  color: var(--sp-bad-text);
   font-size: 13px;
 }
 .muted {
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-3);
   font-size: 13px;
 }
 </style>

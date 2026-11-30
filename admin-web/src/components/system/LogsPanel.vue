@@ -55,7 +55,7 @@ function reset() {
 
 <template>
   <div>
-    <el-form :model="form" inline class="filters" @submit.prevent="search">
+    <el-form :model="form" inline label-position="top" class="filters" @submit.prevent="search">
       <el-form-item label="操作人">
         <el-select v-model="form.adminId" placeholder="全部" clearable filterable class="select">
           <el-option
@@ -84,7 +84,7 @@ function reset() {
           class="range"
         />
       </el-form-item>
-      <el-form-item>
+      <el-form-item label="操作" class="actions">
         <el-button type="primary" native-type="submit">查询</el-button>
         <el-button @click="reset">重置</el-button>
       </el-form-item>

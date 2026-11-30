@@ -176,7 +176,7 @@ const now = () => Date.now()
   <div>
     <div class="bar">
       <span class="muted">新建账号与重置密码都会生成临时密码，只显示一次；首次登录须修改。</span>
-      <el-button type="primary" size="small" @click="openCreate">新建账号</el-button>
+      <el-button type="primary" @click="openCreate">新建账号</el-button>
     </div>
     <el-table v-loading="list.loading.value" :data="list.items.value" empty-text="没有账号">
       <el-table-column prop="username" label="用户名" min-width="120" />
