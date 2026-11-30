@@ -16,6 +16,8 @@ import {
   summary,
 } from '@/devices/imports'
 import { type DeviceInputForm, type Field, fieldForCode, validateDevice } from '@/devices/rules'
+import LabelTag from '@/components/LabelTag.vue'
+import PageHeader from '@/shell/PageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -231,16 +233,20 @@ async function copyCode() {
 
 onMounted(loadRecords)
 onBeforeUnmount(stopPolling)
+
+const EXPORTED = { text: '已导出', type: 'info' } as const
+const TO_EXPORT = { text: '待导出', type: 'warning' } as const
 </script>
 
 <template>
   <div class="import">
-    <div class="toolbar">
+    <PageHeader title="设备入库" subtitle="批量导入或单台录入，入库后生成激活码与机身二维码">
       <el-button @click="downloadTemplate">下载导入模板</el-button>
-      <el-button type="primary" @click="openCreate">单台录入</el-button>
-    </div>
+      <el-button type="primary" plain @click="openCreate">单台录入</el-button>
+    </PageHeader>
 
-    <el-card shadow="never" header="批量导入">
+    <section class="sp-card pane">
+      <h2>批量导入</h2>
       <el-upload
         drag
         :accept="ACCEPT"
@@ -249,6 +255,19 @@ onBeforeUnmount(stopPolling)
         :disabled="uploading"
       >
         <div v-loading="uploading" class="drop">
+          <svg
+            class="drop__icon"
+            width="40"
+            height="40"
+            viewBox="0 0 40 40"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M20 26V10M13 17l7-7 7 7" />
+            <path d="M8 26v6h24v-6" />
+          </svg>
           <div class="drop__title">将 .xlsx / .csv 文件拖到这里，或点击选择</div>
           <div class="drop__hint">
             列为 SN、IMEI、蓝牙 MAC、型号、批次（其后可以有其他列）；不超过 5 MB、5,000
@@ -256,16 +275,18 @@ onBeforeUnmount(stopPolling)
           </div>
         </div>
       </el-upload>
-    </el-card>
+    </section>
 
-    <el-card shadow="never" header="导入记录" class="records">
+    <section class="sp-card sp-table-card records">
+      <div class="records__head">
+        <h2>导入记录</h2>
+        <span class="muted">印刷文件每批只能导出一次，导出后不再保存激活码明文</span>
+      </div>
       <el-table v-loading="loadingRecords" :data="records" empty-text="还没有导入记录">
         <el-table-column prop="fileName" label="文件" min-width="200" show-overflow-tooltip />
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="104">
           <template #default="{ row }">
-            <el-tag :type="STATUS_LABEL[(row as ImportTask).status].type" size="small">
-              {{ STATUS_LABEL[(row as ImportTask).status].text }}
-            </el-tag>
+            <LabelTag :value="STATUS_LABEL[(row as ImportTask).status]" />
           </template>
         </el-table-column>
         <el-table-column label="总数 / 成功 / 失败" width="150">
@@ -274,10 +295,10 @@ onBeforeUnmount(stopPolling)
             <span :class="{ danger: row.failedRows > 0 }">{{ row.failedRows }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="印刷文件" width="110">
+        <el-table-column label="印刷文件" width="104">
           <template #default="{ row }">
-            <span v-if="row.printExportedAt" class="muted">已导出</span>
-            <span v-else-if="!printBlocker(row)" class="warning">待导出</span>
+            <LabelTag v-if="row.printExportedAt" :value="EXPORTED" />
+            <LabelTag v-else-if="!printBlocker(row)" :value="TO_EXPORT" />
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
@@ -293,7 +314,7 @@ onBeforeUnmount(stopPolling)
             >
             <el-button
               link
-              type="warning"
+              class="print-link"
               :disabled="!!printBlocker(row)"
               :loading="exporting === row.id"
               @click="exportPrint(row)"
@@ -312,31 +333,43 @@ onBeforeUnmount(stopPolling)
         :total="total"
         @current-change="loadRecords"
       />
-    </el-card>
+    </section>
 
     <!-- 任务详情与进度 -->
     <el-drawer v-model="taskVisible" title="导入详情" size="640px" @close="closeTask">
       <template v-if="task">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="文件" :span="2">{{ task.fileName }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="STATUS_LABEL[task.status].type" size="small">{{
-              STATUS_LABEL[task.status].text
-            }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="操作人">{{ task.operatorName }}</el-descriptions-item>
-          <el-descriptions-item label="导入时间">{{
-            formatDateTime(task.createdAt)
-          }}</el-descriptions-item>
-          <el-descriptions-item label="完成时间">{{
-            formatDateTime(task.finishedAt)
-          }}</el-descriptions-item>
-          <el-descriptions-item label="印刷文件" :span="2">
-            {{
-              task.printExportedAt ? `已于 ${formatDateTime(task.printExportedAt)} 导出` : '未导出'
-            }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <dl class="kv-grid">
+          <div class="kv-grid__wide">
+            <dt>文件</dt>
+            <dd>{{ task.fileName }}</dd>
+          </div>
+          <div>
+            <dt>状态</dt>
+            <dd><LabelTag :value="STATUS_LABEL[task.status]" /></dd>
+          </div>
+          <div>
+            <dt>操作人</dt>
+            <dd>{{ task.operatorName }}</dd>
+          </div>
+          <div>
+            <dt>导入时间</dt>
+            <dd>{{ formatDateTime(task.createdAt) }}</dd>
+          </div>
+          <div>
+            <dt>完成时间</dt>
+            <dd>{{ formatDateTime(task.finishedAt) }}</dd>
+          </div>
+          <div class="kv-grid__wide">
+            <dt>印刷文件</dt>
+            <dd>
+              {{
+                task.printExportedAt
+                  ? `已于 ${formatDateTime(task.printExportedAt)} 导出`
+                  : '未导出'
+              }}
+            </dd>
+          </div>
+        </dl>
 
         <el-alert
           :title="summary(task)"
@@ -365,7 +398,7 @@ onBeforeUnmount(stopPolling)
             >导出失败行</el-button
           >
           <el-button
-            type="warning"
+            type="primary"
             :disabled="!!printBlocker(task)"
             :loading="exporting === task.id"
             @click="exportPrint(task)"
@@ -441,12 +474,12 @@ onBeforeUnmount(stopPolling)
           show-icon
         />
         <div class="code">
-          <div class="muted">SN：{{ created.sn }}</div>
+          <div class="muted">{{ created.sn }} 的激活码</div>
           <div class="code__value">{{ created.activateCode }}</div>
         </div>
       </template>
       <template #footer>
-        <el-button @click="copyCode">复制激活码</el-button>
+        <el-button type="primary" plain @click="copyCode">复制激活码</el-button>
         <el-button type="primary" @click="created = null">我已记录</el-button>
       </template>
     </el-dialog>
@@ -454,62 +487,117 @@ onBeforeUnmount(stopPolling)
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+.pane {
+  padding: 20px 24px 24px;
   margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--sp-text);
+}
+.pane :deep(.el-upload-dragger) {
+  border: 1.5px dashed #ffbea2;
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-brand-1);
+  padding: 32px 24px;
+}
+.pane :deep(.el-upload-dragger:hover),
+.pane :deep(.el-upload-dragger.is-dragover) {
+  border-color: var(--sp-brand);
 }
 .drop {
-  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.drop__icon {
+  color: var(--sp-brand);
 }
 .drop__title {
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--sp-text);
 }
 .drop__hint {
-  margin-top: 8px;
-  color: var(--el-text-color-secondary);
+  max-width: 640px;
+  color: var(--sp-text-3);
   font-size: 13px;
   line-height: 1.6;
 }
-.records {
-  margin-top: 16px;
+.records__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 20px 24px 12px;
+}
+.print-link {
+  --el-button-text-color: var(--sp-brand-text);
+  font-weight: 600;
 }
 .pager {
   justify-content: flex-end;
-  margin-top: 12px;
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+.kv-grid__wide {
+  grid-column: 1 / -1;
+}
+.kv-grid dt {
+  font-size: 12px;
+  color: var(--sp-text-3);
+}
+.kv-grid dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sp-text);
+  overflow-wrap: anywhere;
 }
 .summary {
-  margin: 16px 0 8px;
+  margin: 20px 0 8px;
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 16px 0;
 }
 .failed-title {
   margin: 8px 0;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--sp-text);
 }
 .code {
-  margin-top: 16px;
-  text-align: center;
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .code__value {
-  margin-top: 8px;
   font-family: Menlo, Consolas, monospace;
-  font-size: 32px;
-  font-weight: 600;
+  font-size: 34px;
+  font-weight: 700;
   letter-spacing: 6px;
+  color: var(--sp-text);
 }
 .muted {
-  color: var(--el-text-color-secondary);
-}
-.warning {
-  color: var(--el-color-warning);
+  color: var(--sp-text-3);
+  font-size: 13px;
 }
 .danger {
-  color: var(--el-color-danger);
+  color: var(--sp-bad-text);
 }
 </style>

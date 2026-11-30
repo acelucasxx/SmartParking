@@ -149,7 +149,7 @@ async function submit() {
             {{ row.validTo ? formatDateTime(row.validTo) : '永久' }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="104">
           <template #default="{ row }"
             ><LabelTag :value="label(MEMBER_STATUS, row.status)"
           /></template>

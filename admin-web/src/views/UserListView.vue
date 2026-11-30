@@ -93,7 +93,7 @@ function open(row: AppUser) {
         <el-table-column label="手机号" width="130">
           <template #default="{ row }">{{ row.phoneMasked || '未授权' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="104">
           <template #default="{ row }"
             ><LabelTag :value="label(USER_STATUS, row.status)"
           /></template>

@@ -19,6 +19,7 @@ import {
 import { ALARM_LEVEL, ALARM_STATUS, ALARM_TYPE, label, text } from '@/devices/labels'
 import type { Alarm, Paged } from '@/devices/types'
 import { useAuthStore } from '@/stores/auth'
+import PageHeader from '@/shell/PageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -113,40 +114,40 @@ async function submitHandle() {
 
 <template>
   <div>
-    <el-card shadow="never">
-      <el-tabs
-        :model-value="form.status"
-        class="tabs"
-        @tab-change="(s: string | number) => apply({ status: s as AlarmFilters['status'] })"
-      >
-        <el-tab-pane label="未处理" name="OPEN" />
-        <el-tab-pane label="已处理" name="HANDLED" />
-        <el-tab-pane label="全部" name="ALL" />
-      </el-tabs>
-      <el-form :model="form" inline class="filters" @submit.prevent="apply()">
+    <PageHeader
+      title="告警中心"
+      subtitle="同设备同类告警 30 分钟内合并为一条、显示合并次数；处理后再发生会产生新告警；设备恢复上线不会自动关闭离线告警。"
+    />
+    <el-tabs
+      :model-value="form.status"
+      class="tabs"
+      @tab-change="(s: string | number) => apply({ status: s as AlarmFilters['status'] })"
+    >
+      <el-tab-pane label="未处理" name="OPEN" />
+      <el-tab-pane label="已处理" name="HANDLED" />
+      <el-tab-pane label="全部" name="ALL" />
+    </el-tabs>
+    <div class="sp-card sp-filters">
+      <el-form :model="form" inline label-position="top" @submit.prevent="apply()">
         <el-form-item v-if="form.deviceId" label="设备 ID">
           <el-tag closable @close="apply({ deviceId: '' })">{{ form.deviceId }}</el-tag>
         </el-form-item>
         <el-form-item label="SN">
-          <el-input v-model="form.sn" placeholder="完整 SN" clearable />
+          <el-input v-model="form.sn" placeholder="完整 SN" clearable class="input" />
         </el-form-item>
         <el-form-item label="类型">
           <el-select v-model="form.type" placeholder="全部" clearable class="select">
             <el-option v-for="(v, k) in ALARM_TYPE" :key="k" :label="v" :value="k" />
           </el-select>
         </el-form-item>
-        <el-form-item>
+        <el-form-item label="操作" class="actions">
           <el-button type="primary" native-type="submit">查询</el-button>
           <el-button @click="reset">重置</el-button>
         </el-form-item>
       </el-form>
-      <div class="hint">
-        同设备同类告警 30
-        分钟内合并为一条，显示合并次数；处理后再发生会产生新告警。设备恢复上线不会自动关闭离线告警。
-      </div>
-    </el-card>
+    </div>
 
-    <el-card shadow="never" class="table-card">
+    <div class="sp-card sp-table-card">
       <el-table
         v-loading="list.loading.value"
         :data="list.items.value"
@@ -159,9 +160,11 @@ async function submitHandle() {
         "
       >
         <el-table-column label="类型" width="130">
-          <template #default="{ row }">{{ text(ALARM_TYPE, row.type) }}</template>
+          <template #default="{ row }"
+            ><span class="type">{{ text(ALARM_TYPE, row.type) }}</span></template
+          >
         </el-table-column>
-        <el-table-column label="级别" width="80">
+        <el-table-column label="级别" width="90">
           <template #default="{ row }"
             ><LabelTag :value="label(ALARM_LEVEL, row.level)"
           /></template>
@@ -184,7 +187,7 @@ async function submitHandle() {
         <el-table-column label="次数" width="70">
           <template #default="{ row }">{{ row.count }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="104">
           <template #default="{ row }"
             ><LabelTag :value="label(ALARM_STATUS, row.status)"
           /></template>
@@ -216,14 +219,17 @@ async function submitHandle() {
         hide-on-single-page
         @current-change="changePage"
       />
-    </el-card>
+    </div>
 
     <el-dialog v-model="dialog.show" title="标记处理" width="480px" :close-on-click-modal="false">
       <template v-if="dialog.alarm">
         <div class="summary">
-          {{ text(ALARM_TYPE, dialog.alarm.type) }} · {{ dialog.alarm.sn }} · 共
-          {{ dialog.alarm.count }} 次，最近
-          {{ formatDateTime(dialog.alarm.lastAt) }}
+          <LabelTag :value="label(ALARM_LEVEL, dialog.alarm.level)" />
+          <b>{{ text(ALARM_TYPE, dialog.alarm.type) }}</b>
+          <span class="muted"
+            >{{ dialog.alarm.sn }} · 共 {{ dialog.alarm.count }} 次 · 最近
+            {{ formatDateTime(dialog.alarm.lastAt) }}</span
+          >
         </div>
         <el-input
           v-model="dialog.note"
@@ -247,44 +253,41 @@ async function submitHandle() {
 </template>
 
 <style scoped>
-.tabs {
-  margin-top: -8px;
-}
-.filters :deep(.el-form-item) {
-  margin-bottom: 8px;
+.input {
+  width: 200px;
 }
 .select {
-  width: 140px;
+  width: 160px;
 }
-.hint {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-.table-card {
-  margin-top: 16px;
+.type {
+  font-weight: 600;
+  color: var(--sp-text);
 }
 .link {
-  color: var(--el-color-primary);
+  color: var(--sp-link);
   text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
 }
 .note {
   white-space: pre-wrap;
 }
 .summary {
-  margin-bottom: 12px;
-  color: var(--el-text-color-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--sp-text);
 }
 .error {
   margin-top: 8px;
-  color: var(--el-color-danger);
+  color: var(--sp-bad-text);
   font-size: 13px;
 }
-.pager {
-  justify-content: flex-end;
-  margin-top: 12px;
-}
 .muted {
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-3);
   font-size: 13px;
 }
 </style>
