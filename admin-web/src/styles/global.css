@@ -4,3 +4,8 @@ body,
   height: 100%;
   margin: 0;
 }
+body {
+  background: var(--sp-bg);
+  color: var(--sp-text-2);
+  font-family: var(--sp-font);
+}
