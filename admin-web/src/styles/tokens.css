@@ -198,3 +198,72 @@
 .el-table .cell {
   font-variant-numeric: tabular-nums;
 }
+
+/* 状态胶囊（LabelTag 及页面里直接使用）：色调对应 devices/labels.ts 的 TagType */
+.sp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+  background: var(--sp-off-bg);
+  color: var(--sp-off-text);
+}
+.sp-status::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sp-status--success {
+  background: var(--sp-good-bg);
+  color: var(--sp-good-text);
+}
+.sp-status--warning {
+  background: var(--sp-warn-bg);
+  color: var(--sp-warn-text);
+}
+.sp-status--danger {
+  background: var(--sp-bad-bg);
+  color: var(--sp-bad-text);
+}
+.sp-status--blue {
+  background: var(--sp-info-bg);
+  color: var(--sp-info-text);
+}
+.sp-status--info {
+  background: var(--sp-off-bg);
+  color: var(--sp-off-text);
+}
+
+/* 内容卡片与筛选区（各列表页共用） */
+.sp-card {
+  background: var(--sp-surface);
+  border-radius: var(--sp-radius-card);
+  box-shadow: var(--sp-shadow-card);
+}
+.sp-filters {
+  padding: 20px 24px 4px;
+  margin-bottom: 16px;
+}
+.sp-filters .el-form-item {
+  margin-right: 16px;
+  margin-bottom: 16px;
+}
+/* 查询 / 重置与输入框底边对齐：占一个看不见的标签位 */
+.sp-filters .el-form-item.actions .el-form-item__label {
+  visibility: hidden;
+}
+.sp-table-card {
+  overflow: hidden;
+}
+.sp-table-card .el-pagination {
+  padding: 14px 20px;
+  border-top: 1px solid var(--sp-divider);
+  justify-content: flex-end;
+}
