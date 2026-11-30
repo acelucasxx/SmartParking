@@ -45,12 +45,13 @@ export function fileProblem(file: { name: string; size: number }): string | null
   return null
 }
 
+/** 色调同 labels.ts 的 TagType（设计规范 1.3）：处理中为信息蓝 */
 export const STATUS_LABEL: Record<
   ImportStatus,
-  { text: string; type: 'info' | 'warning' | 'success' | 'danger' }
+  { text: string; type: 'info' | 'blue' | 'success' | 'danger' }
 > = {
   PENDING: { text: '排队中', type: 'info' },
-  RUNNING: { text: '处理中', type: 'warning' },
+  RUNNING: { text: '处理中', type: 'blue' },
   DONE: { text: '已完成', type: 'success' },
   FAILED: { text: '失败', type: 'danger' },
 }

@@ -289,7 +289,7 @@ const DISABLED = { text: '已禁用', type: 'danger' } as const
                 {{ row.validTo ? formatDateTime(row.validTo) : '永久' }}
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="104">
               <template #default="{ row }"
                 ><LabelTag :value="label(MEMBER_STATUS, row.status)"
               /></template>
@@ -396,7 +396,7 @@ const DISABLED = { text: '已禁用', type: 'danger' } as const
             <el-table-column label="类型" width="130">
               <template #default="{ row }">{{ text(ALARM_TYPE, row.type) }}</template>
             </el-table-column>
-            <el-table-column label="级别" width="80">
+            <el-table-column label="级别" width="90">
               <template #default="{ row }"
                 ><LabelTag :value="label(ALARM_LEVEL, row.level)"
               /></template>
@@ -407,7 +407,7 @@ const DISABLED = { text: '已禁用', type: 'danger' } as const
               >
             </el-table-column>
             <el-table-column prop="count" label="合并次数" width="90" />
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="104">
               <template #default="{ row }"
                 ><LabelTag :value="label(ALARM_STATUS, row.status)"
               /></template>

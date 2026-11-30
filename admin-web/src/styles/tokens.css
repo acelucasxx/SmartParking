@@ -184,10 +184,16 @@
   font-weight: 400;
   font-size: 12px;
 }
-.el-dialog,
-.el-drawer {
+.el-dialog {
   --el-dialog-border-radius: 16px;
   border-radius: 16px;
+}
+/* 抽屉只圆贴着内容的一侧 */
+.el-drawer.rtl {
+  border-radius: 16px 0 0 16px;
+}
+.el-drawer.ltr {
+  border-radius: 0 16px 16px 0;
 }
 .el-tabs__active-bar {
   height: 3px;

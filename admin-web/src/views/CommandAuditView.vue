@@ -26,6 +26,7 @@ import {
 } from '@/devices/labels'
 import type { CommandAudit, Paged } from '@/devices/types'
 import { useAuthStore } from '@/stores/auth'
+import PageHeader from '@/shell/PageHeader.vue'
 import { formatDateTime } from '@/utils/format'
 
 /**
@@ -94,27 +95,49 @@ async function exportXlsx() {
     exporting.value = false
   }
 }
+
+/** 结果胶囊：状态 + 原因写在一起，如“失败 · 遇阻”“成功 · 已在目标状态” */
+function resultLabel(row: CommandAudit) {
+  const base = label(COMMAND_STATUS, row.status)
+  return row.resultCode
+    ? { ...base, text: `${base.text} · ${text(RESULT_CODE, row.resultCode)}` }
+    : base
+}
 </script>
 
 <template>
   <div>
-    <el-card shadow="never">
-      <el-form :model="form" inline class="filters" @submit.prevent="search">
+    <PageHeader
+      title="指令审计"
+      subtitle="全部远程、蓝牙与后台自检指令；导出按当前查询条件，时间范围不超过 31 天、最多 10 万行，手机号已脱敏"
+    >
+      <el-button v-if="canExport" type="primary" plain :loading="exporting" @click="exportXlsx"
+        >导出 xlsx</el-button
+      >
+    </PageHeader>
+    <div class="sp-card sp-filters">
+      <el-form :model="form" inline label-position="top" @submit.prevent="search">
         <el-form-item v-if="form.deviceId" label="设备 ID">
           <el-tag closable @close="form.deviceId = ''">{{ form.deviceId }}</el-tag>
         </el-form-item>
         <el-form-item label="SN">
-          <el-input v-model="form.sn" placeholder="完整 SN" clearable />
+          <el-input v-model="form.sn" placeholder="完整 SN" clearable class="input" />
         </el-form-item>
         <el-form-item label="操作人手机号">
-          <el-input v-model="form.phone" placeholder="完整 11 位" clearable maxlength="11" />
+          <el-input
+            v-model="form.phone"
+            placeholder="完整 11 位"
+            clearable
+            maxlength="11"
+            class="input"
+          />
         </el-form-item>
         <el-form-item label="通道">
           <el-select v-model="form.channel" placeholder="全部" clearable class="select">
             <el-option v-for="(v, k) in CHANNEL" :key="k" :label="v" :value="k" />
           </el-select>
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item label="结果">
           <el-select v-model="form.status" placeholder="全部" clearable class="select">
             <el-option v-for="(v, k) in COMMAND_STATUS" :key="k" :label="v.text" :value="k" />
           </el-select>
@@ -129,18 +152,14 @@ async function exportXlsx() {
             class="range"
           />
         </el-form-item>
-        <el-form-item>
+        <el-form-item label="操作" class="actions">
           <el-button type="primary" native-type="submit">查询</el-button>
           <el-button @click="reset">重置</el-button>
-          <el-button v-if="canExport" :loading="exporting" @click="exportXlsx">导出</el-button>
         </el-form-item>
       </el-form>
-      <div class="hint">
-        导出按当前查询条件，须选择不超过 31 天的时间范围；单次最多 10 万行，手机号已脱敏。
-      </div>
-    </el-card>
+    </div>
 
-    <el-card shadow="never" class="table-card">
+    <div class="sp-card sp-table-card">
       <el-table
         v-loading="list.loading.value"
         :data="list.items.value"
@@ -186,17 +205,16 @@ async function exportXlsx() {
           <template #default="{ row }">{{ text(COMMAND_ACTION, row.action) }}</template>
         </el-table-column>
         <el-table-column label="通道" width="70">
-          <template #default="{ row }">{{ text(CHANNEL, row.channel) }}</template>
+          <template #default="{ row }"
+            ><span class="channel">{{ text(CHANNEL, row.channel) }}</span></template
+          >
         </el-table-column>
-        <el-table-column label="结果" width="170">
+        <el-table-column label="结果" min-width="200">
           <template #default="{ row }">
-            <LabelTag :value="label(COMMAND_STATUS, row.status)" />
-            <span v-if="row.resultCode" class="muted">
-              {{ text(RESULT_CODE, row.resultCode) }}</span
-            >
+            <LabelTag :value="resultLabel(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="耗时" width="100">
+        <el-table-column label="耗时" width="100" align="right">
           <template #default="{ row }">{{ durationText(row.durationMs) }}</template>
         </el-table-column>
       </el-table>
@@ -209,26 +227,19 @@ async function exportXlsx() {
         hide-on-single-page
         @current-change="changePage"
       />
-    </el-card>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.filters :deep(.el-form-item) {
-  margin-bottom: 8px;
+.input {
+  width: 180px;
 }
 .select {
-  width: 110px;
+  width: 120px;
 }
 .range {
   width: 260px;
-}
-.hint {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-.table-card {
-  margin-top: 16px;
 }
 .frames {
   padding: 4px 48px;
@@ -238,15 +249,22 @@ code {
   font-family: Menlo, Consolas, monospace;
 }
 .link {
-  color: var(--el-color-primary);
+  color: var(--sp-link);
   text-decoration: none;
 }
-.pager {
-  justify-content: flex-end;
-  margin-top: 12px;
+.link:hover {
+  text-decoration: underline;
+}
+.channel {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--sp-bg-2);
+  font-size: 12px;
+  line-height: 22px;
 }
 .muted {
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-3);
   font-size: 13px;
 }
 </style>
