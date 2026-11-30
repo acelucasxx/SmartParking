@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { get } from '@/api/http'
 import {
   type Dashboard,
@@ -12,25 +11,76 @@ import {
   segments,
   share,
 } from '@/dashboard/stats'
+import {
+  RECENT_LIMIT,
+  alarmChip,
+  commandLine,
+  failureText,
+  pendingCount,
+  recentFailures,
+  todayInShanghai,
+} from '@/dashboard/recent'
+import type { Alarm, CommandAudit, Paged } from '@/devices/types'
+import PageHeader from '@/shell/PageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime } from '@/utils/format'
+import { dayRange, formatDateTime } from '@/utils/format'
 
 /**
- * 仪表盘（ADM-09，PRD 6.2）：设备总数、已激活数、在线 / 休眠 / 离线 / 故障分布；今日指令数与成功率；未处理告警数。
- * 每分钟自动刷新；数字可点进对应的筛选列表（按权限点）。
+ * 仪表盘（ADM-09，PRD 6.2；UI 改版见后台设计稿）：设备总数与已绑定设备在线率、今日指令成功率、未处理告警；
+ * 已绑定设备在线分布；待处理告警与今天失败的指令各取最近几条。每分钟自动刷新；数字与列表可点进对应页面（按权限点）。
  */
-const router = useRouter()
 const auth = useAuthStore()
 const data = ref<Dashboard | null>(null)
 const loading = ref(false)
 const error = ref('')
 const updatedAt = ref<string | null>(null)
+const alarms = ref<Alarm[] | null>(null)
+const failures = ref<CommandAudit[] | null>(null)
 let timer: number | undefined
+
+const canDevices = computed(() => auth.can('device:view'))
+const canCommands = computed(() => auth.can('command:view'))
+const canAlarms = computed(() => auth.can('alarm:view'))
+
+async function loadAlarms() {
+  if (!canAlarms.value) return
+  try {
+    const page = await get<Paged<Alarm>>(
+      '/alarms',
+      { status: 'OPEN', page: 1, size: RECENT_LIMIT },
+      { silent: true },
+    )
+    alarms.value = page.items
+  } catch {
+    // 列表是辅助信息，失败时保留上一次的内容
+  }
+}
+
+async function loadFailures() {
+  if (!canCommands.value) return
+  const today = todayInShanghai()
+  const range = dayRange([today, today]) ?? {}
+  const params = (status: string) => ({ ...range, status, page: 1, size: RECENT_LIMIT })
+  try {
+    const [failed, timedOut] = await Promise.all([
+      get<Paged<CommandAudit>>('/commands', params('FAILED'), { silent: true }),
+      get<Paged<CommandAudit>>('/commands', params('TIMEOUT'), { silent: true }),
+    ])
+    failures.value = recentFailures(failed.items, timedOut.items)
+  } catch {
+    // 同上
+  }
+}
 
 async function load() {
   loading.value = true
   try {
-    data.value = await get<Dashboard>('/dashboard', undefined, { silent: true })
+    const [dashboard] = await Promise.all([
+      get<Dashboard>('/dashboard', undefined, { silent: true }),
+      loadAlarms(),
+      loadFailures(),
+    ])
+    data.value = dashboard
     error.value = ''
     updatedAt.value = new Date().toISOString()
   } catch (e) {
@@ -65,98 +115,97 @@ onBeforeUnmount(() => {
 
 const segs = computed(() => (data.value ? segments(data.value.devices) : []))
 const cmd = computed(() => (data.value ? commandSummary(data.value.commandsToday) : null))
-const canDevices = computed(() => auth.can('device:view'))
-const canCommands = computed(() => auth.can('command:view'))
-const canAlarms = computed(() => auth.can('alarm:view'))
+const onlineRate = computed(() =>
+  data.value ? percentText(share(data.value.devices.online, data.value.devices.bound)) : '—',
+)
+const todayQuery = computed(() => ({ from: todayInShanghai(), to: todayInShanghai() }))
+const subtitle = computed(() =>
+  updatedAt.value
+    ? `${formatDateTime(updatedAt.value).slice(11)} 更新 · 每分钟自动刷新`
+    : '每分钟自动刷新',
+)
 
-function today(): string {
-  return new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10)
-}
-
-function goDevices(query: Record<string, string>) {
-  if (canDevices.value) router.push({ name: 'devices', query })
+/** 有权限时整张卡片可点（链接），否则只是展示 */
+function tileTag(allowed: boolean) {
+  return allowed ? 'router-link' : 'div'
 }
 </script>
 
 <template>
-  <div v-loading="loading && !data">
-    <div class="bar">
-      <span class="muted">{{
-        updatedAt ? `更新于 ${formatDateTime(updatedAt, true)}，每分钟自动刷新` : ''
-      }}</span>
-      <el-button size="small" :loading="loading" @click="load">刷新</el-button>
-    </div>
+  <div v-loading="loading && !data" class="dashboard">
+    <PageHeader title="仪表盘" :subtitle="subtitle">
+      <el-button type="primary" plain :loading="loading" @click="load">刷新</el-button>
+    </PageHeader>
 
     <el-alert v-if="error && !data" :title="error" type="error" :closable="false" show-icon>
       <el-button size="small" @click="load">重试</el-button>
     </el-alert>
 
     <template v-if="data">
-      <!-- KPI 行 -->
       <div class="kpis">
-        <div class="tile" :class="{ clickable: canDevices }" @click="goDevices({})">
-          <div class="tile__label">设备总数</div>
-          <div class="tile__value">{{ compact(data.devices.total) }}</div>
-          <div class="tile__sub">
-            已激活 {{ compact(data.devices.bound) }}（{{
-              percentText(share(data.devices.bound, data.devices.total))
-            }}）
-          </div>
-        </div>
-        <div
+        <component
+          :is="tileTag(canDevices)"
+          :to="{ name: 'devices' }"
           class="tile"
-          :class="{ clickable: canDevices }"
-          @click="goDevices({ bindStatus: 'BOUND', onlineState: 'ONLINE' })"
+          :class="{ 'tile--link': canDevices }"
         >
-          <div class="tile__label">在线设备</div>
-          <div class="tile__value">{{ compact(data.devices.online) }}</div>
-          <div class="tile__sub">
-            占已激活 {{ percentText(share(data.devices.online, data.devices.bound)) }}
-          </div>
-        </div>
-        <div
+          <span class="tile__label">设备总数</span>
+          <span class="tile__value">{{ compact(data.devices.total) }}</span>
+          <span class="tile__sub"
+            >已绑定 {{ compact(data.devices.bound) }} · 待激活
+            {{ compact(pendingCount(data.devices)) }}</span
+          >
+        </component>
+
+        <component
+          :is="tileTag(canDevices)"
+          :to="{ name: 'devices', query: { bindStatus: 'BOUND', onlineState: 'ONLINE' } }"
           class="tile"
-          :class="{ clickable: canCommands }"
-          @click="
-            canCommands && router.push({ name: 'commands', query: { from: today(), to: today() } })
-          "
+          :class="{ 'tile--link': canDevices }"
         >
-          <div class="tile__label">今日指令成功率</div>
-          <div class="tile__value">{{ cmd?.rate }}</div>
-          <div class="tile__sub">
-            <template v-if="data.commandsToday.total">
-              {{ compact(data.commandsToday.success) }} /
-              {{ compact(data.commandsToday.total) }} 条成功
-            </template>
-            <template v-else>今日还没有已完成的指令</template>
-          </div>
-          <div v-if="cmd?.belowTarget" class="tile__warn">
-            <span class="warn-icon" aria-hidden="true">!</span>低于目标
-            {{ SUCCESS_TARGET * 100 }}%，失败 / 超时 {{ cmd.failed }} 条
-          </div>
-        </div>
-        <div
+          <span class="tile__label">已绑定设备在线率</span>
+          <span class="tile__value">{{ onlineRate }}</span>
+          <span class="chip chip--good">在线 {{ compact(data.devices.online) }} 台</span>
+        </component>
+
+        <component
+          :is="tileTag(canCommands)"
+          :to="{ name: 'commands', query: todayQuery }"
           class="tile"
-          :class="{ clickable: canAlarms }"
-          @click="canAlarms && router.push({ name: 'alarms' })"
+          :class="{ 'tile--link': canCommands }"
         >
-          <div class="tile__label">未处理告警</div>
-          <div class="tile__value" :class="{ alert: data.openAlarms > 0 }">
-            {{ compact(data.openAlarms) }}
-          </div>
-          <div class="tile__sub">
-            {{ data.openAlarms ? '点击进入告警中心处理' : '暂无未处理告警' }}
-          </div>
-        </div>
+          <span class="tile__label">今日指令成功率</span>
+          <span class="tile__value">{{ cmd?.rate }}</span>
+          <span v-if="cmd?.belowTarget" class="chip chip--warn"
+            >低于目标 {{ SUCCESS_TARGET * 100 }}% · 失败 / 超时 {{ cmd.failed }}</span
+          >
+          <span v-else-if="data.commandsToday.total" class="tile__sub"
+            >{{ compact(data.commandsToday.total) }} 次 · 失败 / 超时 {{ cmd?.failed }}</span
+          >
+          <span v-else class="tile__sub">今天还没有已完成的指令</span>
+        </component>
+
+        <component
+          :is="tileTag(canAlarms)"
+          :to="{ name: 'alarms' }"
+          class="tile"
+          :class="{ 'tile--link': canAlarms }"
+        >
+          <span class="tile__label">未处理告警</span>
+          <span class="tile__value">{{ compact(data.openAlarms) }}</span>
+          <span v-if="data.openAlarms" class="chip chip--bad"
+            >待处理{{ canAlarms ? ' · 去处理 ›' : '' }}</span
+          >
+          <span v-else class="tile__sub">暂无未处理告警</span>
+        </component>
       </div>
 
-      <!-- 在线分布：已激活设备的一个整体，拆成在线 / 休眠 / 离线 -->
-      <el-card shadow="never" class="dist">
-        <div class="dist__head">
-          <span class="dist__title">已激活设备在线分布</span>
+      <section class="card">
+        <div class="card__head">
+          <h2>已绑定设备在线分布</h2>
           <span class="muted"
-            >共 {{ compact(data.devices.bound) }} 台；休眠 = 暂时无法远程控制，离线 = 超过 24
-            小时无上行</span
+            >共 {{ compact(data.devices.bound) }} 台 · 电机故障
+            {{ compact(data.devices.fault) }} 台（与在线状态重叠计数）</span
           >
         </div>
         <div
@@ -165,52 +214,94 @@ function goDevices(query: Record<string, string>) {
           role="img"
           :aria-label="segs.map((s) => `${s.label} ${s.count} 台，${s.share}%`).join('；')"
         >
-          <div
+          <component
+            :is="tileTag(canDevices)"
             v-for="s in segs"
             :key="s.key"
+            :to="{ name: 'devices', query: { bindStatus: 'BOUND', onlineState: s.key } }"
             class="seg__part"
-            :class="[`seg__part--${s.key.toLowerCase()}`, { clickable: canDevices }]"
+            :class="`seg__part--${s.key.toLowerCase()}`"
             :style="{ flexGrow: s.count }"
             :title="`${s.label} ${s.count} 台（${s.share}%）`"
-            tabindex="0"
-            @click="goDevices({ bindStatus: 'BOUND', onlineState: s.key })"
-            @keydown.enter="goDevices({ bindStatus: 'BOUND', onlineState: s.key })"
           >
             <span v-if="s.showLabel" class="seg__text">{{ s.share }}%</span>
-          </div>
+          </component>
         </div>
-        <div v-else class="muted empty">还没有已激活的设备</div>
-        <!-- 图例兼表格：名称、台数、占比都写出来，颜色不单独承载含义 -->
+        <div v-else class="muted">还没有已绑定的设备</div>
         <div class="legend">
           <span v-for="s in segs" :key="s.key" class="legend__item">
             <span class="swatch" :class="`seg__part--${s.key.toLowerCase()}`"></span>
             {{ s.label }} <b>{{ compact(s.count) }}</b> 台 · {{ s.share }}%
           </span>
-          <span class="legend__item legend__fault">
-            <span class="warn-icon warn-icon--critical" aria-hidden="true">!</span>
-            电机故障 <b>{{ compact(data.devices.fault) }}</b> 台<span class="muted"
-              >（与在线状态重叠计数）</span
-            >
-          </span>
         </div>
-      </el-card>
+        <p class="muted note">休眠 = 暂时无法远程控制，可用蓝牙；离线 = 超过 24 小时没有上行。</p>
+      </section>
+
+      <div class="lists">
+        <section v-if="canAlarms" class="card">
+          <div class="card__head">
+            <h2>待处理告警</h2>
+            <router-link :to="{ name: 'alarms' }" class="more">全部告警 ›</router-link>
+          </div>
+          <ul v-if="alarms && alarms.length" class="rows">
+            <li v-for="a in alarms" :key="a.id">
+              <component
+                :is="tileTag(canDevices)"
+                :to="{ name: 'device-detail', params: { id: a.deviceId } }"
+                class="row"
+              >
+                <span class="chip" :class="`chip--${alarmChip(a).tone}`">{{
+                  alarmChip(a).text
+                }}</span>
+                <span class="row__main num">{{ a.sn }}</span>
+                <span class="row__meta num"
+                  >{{ formatDateTime(a.lastAt).slice(5)
+                  }}{{ a.count > 1 ? ` · ${a.count} 次` : '' }}</span
+                >
+              </component>
+            </li>
+          </ul>
+          <p v-else-if="alarms" class="muted empty">暂无未处理告警</p>
+        </section>
+
+        <section v-if="canCommands" class="card">
+          <div class="card__head">
+            <h2>今天失败的指令</h2>
+            <router-link :to="{ name: 'commands', query: todayQuery }" class="more"
+              >指令审计 ›</router-link
+            >
+          </div>
+          <ul v-if="failures && failures.length" class="rows">
+            <li v-for="c in failures" :key="c.id" class="row">
+              <span class="chip chip--danger">{{ failureText(c) }}</span>
+              <span class="row__main"
+                ><b>{{ commandLine(c).action }}</b
+                ><span class="muted"> · {{ c.sn }} · {{ commandLine(c).who }}</span></span
+              >
+              <span class="row__meta num">{{ formatDateTime(c.issuedAt).slice(11) }}</span>
+            </li>
+          </ul>
+          <p v-else-if="failures" class="muted empty">今天没有失败或超时的指令</p>
+        </section>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-/* 状态色取自参考调色板的状态色（good / warning），离线为中性灰；文字一律用正文墨色 */
-.bar {
+.dashboard {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
+  flex-direction: column;
+  gap: 16px;
+}
+.dashboard > :deep(.page-header) {
+  margin-bottom: 4px;
 }
 .kpis {
   display: grid;
   /* 4 个指标一行；窄屏 2 × 2，避免 3 + 1 落单 */
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 @media (max-width: 1100px) {
   .kpis {
@@ -218,71 +309,99 @@ function goDevices(query: Record<string, string>) {
   }
 }
 .tile {
-  padding: 16px 20px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  background: var(--el-bg-color);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px;
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow-card);
+  color: inherit;
+  text-decoration: none;
 }
-.tile.clickable {
-  cursor: pointer;
+.tile--link:hover {
+  box-shadow:
+    0 0 0 1px var(--sp-brand-3),
+    var(--sp-shadow-card);
 }
-.tile.clickable:hover {
-  border-color: var(--el-border-color);
+.tile--link:focus-visible {
+  outline: 2px solid var(--sp-brand);
+  outline-offset: 2px;
 }
 .tile__label {
-  color: var(--el-text-color-secondary);
   font-size: 13px;
+  color: var(--sp-text-3);
 }
 .tile__value {
-  margin-top: 6px;
-  font-size: 32px;
-  font-weight: 600;
+  font-size: 34px;
+  font-weight: 700;
   line-height: 1.2;
-}
-.tile__value.alert {
-  color: #d03b3b;
+  color: var(--sp-text);
+  font-variant-numeric: tabular-nums;
 }
 .tile__sub {
-  margin-top: 6px;
-  color: var(--el-text-color-secondary);
   font-size: 13px;
+  color: var(--sp-text-3);
 }
-.tile__warn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  color: var(--el-text-color-primary);
-  font-size: 13px;
-}
-.warn-icon {
+.chip {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fab219;
-  color: #0b0b0b;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 999px;
   font-size: 12px;
-  font-weight: 700;
+  line-height: 22px;
+  white-space: nowrap;
 }
-.warn-icon--critical {
-  background: #d03b3b;
-  color: #fff;
+.chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.dist {
-  margin-top: 16px;
+.chip--good {
+  background: var(--sp-good-bg);
+  color: var(--sp-good-text);
 }
-.dist__head {
+.chip--warn,
+.chip--warning {
+  background: var(--sp-warn-bg);
+  color: var(--sp-warn-text);
+}
+.chip--bad,
+.chip--danger {
+  background: var(--sp-bad-bg);
+  color: var(--sp-bad-text);
+}
+.card {
+  padding: 20px 24px;
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.card__head {
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
 }
-.dist__title {
+h2 {
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
+  color: var(--sp-text);
+}
+.more {
+  font-size: 13px;
+  color: var(--sp-link);
+  text-decoration: none;
 }
 .seg {
   display: flex;
@@ -292,30 +411,37 @@ function goDevices(query: Record<string, string>) {
 .seg__part {
   display: flex;
   align-items: center;
-  min-width: 2px;
+  min-width: 6px;
   padding: 0 8px;
-  border-radius: 4px;
   overflow: hidden;
   font-size: 12px;
   font-weight: 600;
+  text-decoration: none;
+  box-sizing: border-box;
 }
-.seg__part.clickable {
-  cursor: pointer;
+.seg__part:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.seg__part:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.seg__part:only-child {
+  border-radius: 4px;
 }
 .seg__part:focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--sp-brand);
   outline-offset: 2px;
 }
 .seg__part--online {
-  background: #0ca30c;
+  background: var(--sp-good);
   color: #fff;
 }
 .seg__part--sleep {
-  background: #fab219;
+  background: var(--sp-warn);
   color: #0b0b0b;
 }
 .seg__part--offline {
-  background: #898781;
+  background: var(--sp-off);
   color: #fff;
 }
 .seg__text {
@@ -324,14 +450,15 @@ function goDevices(query: Record<string, string>) {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
-  margin-top: 12px;
+  gap: 8px 24px;
   font-size: 13px;
+  color: var(--sp-text-2);
 }
 .legend__item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 .swatch {
   width: 10px;
@@ -339,11 +466,57 @@ function goDevices(query: Record<string, string>) {
   padding: 0;
   border-radius: 2px;
 }
-.empty {
-  padding: 8px 0;
+.note {
+  margin: 0;
+}
+.lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+}
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--sp-divider);
+  color: var(--sp-text-2);
+  text-decoration: none;
+}
+.rows li:first-child .row,
+.rows li.row:first-child {
+  border-top: 0;
+}
+a.row:hover .row__main {
+  color: var(--sp-link);
+}
+.row__main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sp-text);
+}
+.row__meta {
+  flex: none;
+  font-size: 13px;
+  color: var(--sp-text-3);
 }
 .muted {
-  color: var(--el-text-color-secondary);
   font-size: 13px;
+  color: var(--sp-text-3);
+}
+.empty {
+  margin: 0;
+  padding: 12px 0 4px;
+}
+.num {
+  font-variant-numeric: tabular-nums;
 }
 </style>
