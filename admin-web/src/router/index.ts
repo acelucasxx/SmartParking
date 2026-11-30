@@ -3,13 +3,16 @@ import AdminLayout from '@/layouts/AdminLayout.vue'
 import { FORBIDDEN_PATH, LOGIN_PATH, MENU, PASSWORD_PATH, guard } from '@/auth/access'
 import { useAuthStore } from '@/stores/auth'
 
+/** 用户列表与用户详情共用一个组件（详情在列表右侧展开），同一个加载函数让切换时复用组件实例 */
+const USER_LIST = () => import('@/views/UserListView.vue')
+
 /** 已实现的菜单页；其余用占位页 */
 const PAGES: Record<string, () => Promise<unknown>> = {
   'device-import': () => import('@/views/DeviceImportView.vue'),
   devices: () => import('@/views/DeviceListView.vue'),
   commands: () => import('@/views/CommandAuditView.vue'),
   alarms: () => import('@/views/AlarmCenterView.vue'),
-  users: () => import('@/views/UserListView.vue'),
+  users: USER_LIST,
   settings: () => import('@/views/SettingsView.vue'),
   dashboard: () => import('@/views/DashboardView.vue'),
 }
@@ -43,7 +46,7 @@ const router = createRouter({
         {
           path: 'users/:id(\\d+)',
           name: 'user-detail',
-          component: () => import('@/views/UserDetailView.vue'),
+          component: USER_LIST,
           meta: { title: '用户详情', permission: 'user:view', activeMenu: '/users' },
         },
         {
