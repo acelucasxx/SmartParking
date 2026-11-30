@@ -2,7 +2,11 @@
  * 后台显示用的枚举文案与标签颜色（契约 common.yaml / openapi-admin.yaml 的枚举）。
  * 不依赖 Vue，可在 Node 里直接单测：测试会核对每个枚举值都有文案。
  */
-export type TagType = 'success' | 'info' | 'warning' | 'danger' | 'primary'
+/**
+ * 状态色调，对应设计规范 1.3（docs/design/design-system.md）：success 正常 / warning 注意 / info 不可用（灰）/
+ * danger 严重 / blue 信息（动作中、执行中）。品牌橙只表示“可以操作”，不用于任何状态。
+ */
+export type TagType = 'success' | 'info' | 'warning' | 'danger' | 'blue'
 export interface Label {
   text: string
   type: TagType
@@ -15,10 +19,11 @@ export const ONLINE_STATE = {
 } satisfies Record<string, Label>
 
 export const GATE_STATUS = {
-  OPENED: { text: '已抬杆', type: 'success' },
-  CLOSED: { text: '已落杆', type: 'primary' },
-  OPENING: { text: '抬杆中', type: 'primary' },
-  CLOSING: { text: '落杆中', type: 'primary' },
+  // 闸杆位置本身不分好坏：抬起用信息蓝、落下用中性灰，只有故障用红
+  OPENED: { text: '已抬杆', type: 'blue' },
+  CLOSED: { text: '已落杆', type: 'info' },
+  OPENING: { text: '抬杆中', type: 'blue' },
+  CLOSING: { text: '落杆中', type: 'blue' },
   STOPPED: { text: '中途停止', type: 'warning' },
   FAULT: { text: '电机故障', type: 'danger' },
   UNKNOWN: { text: '未知', type: 'info' },
@@ -38,11 +43,12 @@ export const MEMBER_STATUS = {
 
 export const COMMAND_STATUS = {
   PENDING: { text: '待下发', type: 'info' },
-  SENT: { text: '已下发', type: 'primary' },
-  EXECUTING: { text: '执行中', type: 'primary' },
+  SENT: { text: '已下发', type: 'blue' },
+  EXECUTING: { text: '执行中', type: 'blue' },
   SUCCESS: { text: '成功', type: 'success' },
   FAILED: { text: '失败', type: 'danger' },
-  TIMEOUT: { text: '超时', type: 'warning' },
+  // 超时与失败同为严重（规范 1.3）
+  TIMEOUT: { text: '超时', type: 'danger' },
 } satisfies Record<string, Label>
 
 export const COMMAND_ACTION: Record<string, string> = {

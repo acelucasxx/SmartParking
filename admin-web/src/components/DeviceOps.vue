@@ -31,7 +31,20 @@ const props = defineProps<{ device: AdminDeviceDetail }>()
 const emit = defineEmits<{ changed: [] }>()
 const auth = useAuthStore()
 
-const ops = computed(() => availableOps(props.device, (p) => auth.can(p)))
+/** 显示顺序：从日常到高危，最具破坏性的强制解绑放最后（与后台设计稿一致；可用操作仍由 availableOps 决定） */
+const DISPLAY_ORDER: OpKey[] = [
+  'selfCheck',
+  'enable',
+  'replacePart',
+  'resetCode',
+  'disable',
+  'forceUnbind',
+]
+const ops = computed(() =>
+  [...availableOps(props.device, (p) => auth.can(p))].sort(
+    (a, b) => DISPLAY_ORDER.indexOf(a.op.key) - DISPLAY_ORDER.indexOf(b.op.key),
+  ),
+)
 
 const PATHS: Record<Exclude<OpKey, 'selfCheck'>, string> = {
   forceUnbind: 'force-unbind',
@@ -222,9 +235,9 @@ onBeforeUnmount(stopPolling)
         placement="bottom"
       >
         <span>
+          <!-- 设计规范：自检为次按钮（浅橙），高危操作红色描边，其余为普通按钮 -->
           <el-button
-            size="small"
-            :type="item.op.danger ? 'danger' : 'default'"
+            :type="item.op.danger ? 'danger' : item.op.key === 'selfCheck' ? 'primary' : 'default'"
             plain
             :disabled="!!item.disabledReason"
             @click="open(item.op)"

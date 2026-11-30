@@ -205,3 +205,26 @@ test('日期范围 → from（含）/ to（不含，结束日次日 0 点，东�
   // 结束日格式也要检查（扩展年份 Date.parse 能解析，但不是选择器给的格式）
   assert.equal(dayRange(['2026-11-01', '+02026-11-01']), null)
 })
+
+test('UI 改版：状态不用品牌橙；闸杆位置用蓝 / 灰，故障与超时用红', () => {
+  const maps = [
+    L.ONLINE_STATE,
+    L.GATE_STATUS,
+    L.BIND_STATUS,
+    L.MEMBER_STATUS,
+    L.COMMAND_STATUS,
+    L.ALARM_LEVEL,
+    L.ALARM_STATUS,
+    L.USER_STATUS,
+  ]
+  for (const map of maps) {
+    for (const v of Object.values(map) as Array<{ type: string }>) {
+      assert.notEqual(v.type, 'primary')
+    }
+  }
+  assert.equal(L.GATE_STATUS.OPENED.type, 'blue')
+  assert.equal(L.GATE_STATUS.CLOSED.type, 'info')
+  assert.equal(L.GATE_STATUS.FAULT.type, 'danger')
+  assert.equal(L.COMMAND_STATUS.EXECUTING.type, 'blue')
+  assert.equal(L.COMMAND_STATUS.TIMEOUT.type, 'danger')
+})
